@@ -1,0 +1,56 @@
+{
+  "name": "excalidraw-extensions",
+  "version": "0.1.0",
+  "description": "Native, editable radar charts for Excalidraw",
+  "type": "module",
+  "files": [
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/style.css",
+    "dist/style.d.ts",
+    "examples/radar.excalidraw"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": {
+      "types": "./dist/style.d.ts",
+      "default": "./dist/style.css"
+    }
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:pack": "node tests/consumer.mjs",
+    "build": "vite build --config vite.lib.ts && tsc -p tsconfig.build.json && vite build",
+    "prepack": "vite build --config vite.lib.ts && tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "@types/react": "18.3.28",
+    "@types/react-dom": "18.3.7",
+    "@types/node": "24.10.1",
+    "vite": "7.3.8",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18",
+    "@playwright/test": "1.59.1",
+    "@vitejs/plugin-react": "5.1.4"
+  }
+}
