@@ -1,3 +1,4 @@
+import type { Messages } from "../i18n/locales/en"
 import { CaptureUpdateAction, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw"
 import { createRef } from "react"
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
@@ -55,13 +56,13 @@ function newGroupId() {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")
 }
 
-function insertionBlocker(state: AppState) {
-  if (state.viewModeEnabled) return "当前画布只读"
-  if (state.editingGroupId) return "请先退出组内编辑，再插入图形"
+function insertionBlocker(state: AppState, m: Messages) {
+  if (state.viewModeEnabled) return m.readOnly
+  if (state.editingGroupId) return m.exitGroup
   if (state.editingTextElement || state.editingLinearElement || state.openDialog) {
-    return "请先结束当前编辑，再插入图形"
+    return m.exitEdit
   }
-  if (state.isLoading || state.width <= 0 || state.height <= 0) return "画布正在加载，请稍后再试"
+  if (state.isLoading || state.width <= 0 || state.height <= 0) return m.loading
   return null
 }
 
@@ -130,10 +131,10 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
         snapshot = idle
       }
     },
-    insert(extension: Extension) {
+    insert(extension: Extension, m: Messages) {
       if (!connected) return
       const state = api.getAppState()
-      const message = insertionBlocker(state)
+      const message = insertionBlocker(state, m)
       if (message) {
         api.setToast({ message })
         return
@@ -143,7 +144,7 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
         clientY: state.offsetTop + state.height / 2,
       }, state)
       const groupId = newGroupId()
-      const added = extension.create(center, state, groupId)
+      const added = extension.create(center, state, groupId, m)
       focusToolbar()
       if (state.activeTool.type !== "selection") api.setActiveTool({ type: "selection" })
       api.updateScene({

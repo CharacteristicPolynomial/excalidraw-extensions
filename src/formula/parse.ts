@@ -1,6 +1,10 @@
+import type { Messages } from "../i18n/locales/en"
+
+type Diagnostic = { key: keyof Messages; value?: string }
+
 export type Run = { kind: "text"; value: string }
   | { kind: "math"; value: string; source: string; display: boolean }
-  | { kind: "error"; value: string; message: string }
+  | { kind: "error"; value: string; message: Diagnostic }
 export const sourceLimit = 4096
 
 // One pass over the native source. Keep both escaped dollar signs and
@@ -47,7 +51,7 @@ export function parseMath(text: string): Run[] | null {
   // an unclosed single $ when the content looks like a formula.
   if (open && (open.close !== "$" || /^[a-zA-Z\\π][^\n]*[\\^_=+{}]/.test(text.slice(open.end)))) {
     if (open.at > from) runs.push({ kind: "text", value: text.slice(from, open.at) })
-    runs.push({ kind: "error", value: text.slice(open.at), message: "缺少结束符 " + open.close })
+    runs.push({ kind: "error", value: text.slice(open.at), message: { key: "missingEnd", value: open.close } })
     return runs
   }
   if (!runs.length) return null
@@ -55,7 +59,7 @@ export function parseMath(text: string): Run[] | null {
   return runs
 }
 
-export type Problem = { source: string; start: number; end: number; message: string }
+export type Problem = { source: string; start: number; end: number; message: Diagnostic }
 
 export function diagnose(run: Exclude<Run, { kind: "text" }>, error?: unknown): Problem {
   if (run.kind === "error") {
@@ -86,21 +90,21 @@ export function diagnose(run: Exclude<Run, { kind: "text" }>, error?: unknown): 
   return { source, message: formulaError(error), start: offset + start, end: offset + end }
 }
 
-function formulaError(error: unknown) {
+function formulaError(error: unknown): Diagnostic {
   const { id, message } = (error ?? {}) as { id?: string; message?: string }
   const command = message?.match(/\\[a-zA-Z]{1,48}/)?.[0]
   switch (id) {
-    case "UndefinedControlSequence": return "不支持的命令 " + (command ?? "")
-    case "UnknownEnv": return "不支持的公式环境 " + (message?.match(/'([\w*]+)'/)?.[1] ?? "")
+    case "UndefinedControlSequence": return { key: "unknownCommand", value: command }
+    case "UnknownEnv": return { key: "unknownEnv", value: message?.match(/'([\w*]+)'/)?.[1] }
     case "MissingCloseBrace":
-    case "ExtraOpenMissingClose": return "缺少右花括号 }"
-    case "ExtraCloseMissingOpen": return "多了一个右花括号 }"
-    case "MissingArgFor": return (command ?? "命令") + " 缺少参数"
-    case "MissingScript": return "上标或下标缺少内容"
-    case "DoubleExponent": return "上标重复，请用花括号分组"
-    case "DoubleSubscripts": return "下标重复，请用花括号分组"
-    case "ExtraLeftMissingRight": return "缺少配对的 \\right"
-    case "ExtraRightMissingLeft": return "缺少配对的 \\left"
-    default: return "无法排版，请检查命令和括号"
+    case "ExtraOpenMissingClose": return { key: "missingBrace" }
+    case "ExtraCloseMissingOpen": return { key: "extraBrace" }
+    case "MissingArgFor": return { key: "missingArg", value: command }
+    case "MissingScript": return { key: "missingScript" }
+    case "DoubleExponent": return { key: "doubleSuper" }
+    case "DoubleSubscripts": return { key: "doubleSub" }
+    case "ExtraLeftMissingRight": return { key: "pairRight" }
+    case "ExtraRightMissingLeft": return { key: "pairLeft" }
+    default: return { key: "invalid" }
   }
 }

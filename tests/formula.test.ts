@@ -1,9 +1,10 @@
+import { locales } from "../src/i18n"
 import { expect, test } from "vitest"
 import { MathJaxTexFont } from "@mathjax/mathjax-tex-font/js/svg.js"
 import { typeset } from "../src/formula/formula"
 import { diagnose, parseMath, sourceLimit } from "../src/formula/parse"
 import { parseInline } from "../src/formula/inline"
-import { symbols, topics } from "../src/help/commands"
+import { symbols, helpTopics } from "../src/help/commands"
 
 test("inline runs keep the surrounding words, escapes and multiple delimiters", () => {
   expect(parseMath("面积是 $\\pi r^2$，直径是 \\(2r\\)。")).toEqual([
@@ -55,7 +56,7 @@ test("bad input cannot load extra packages or poison the next formula", () => {
 
 test("every help example and named symbol parses with the bundled TeX configuration", () => {
   expect(new Set(symbols).size).toBe(483)
-  for (const source of [...topics.flatMap(t => t.entries.map(row => row[1])), ...symbols.map(s => "$\\" + s + "$")]) {
+  for (const source of [...Object.values(locales).flatMap(m => helpTopics(m).flatMap(t => t.entries.map(row => row[1]))), ...symbols.map(s => "$\\" + s + "$")]) {
     const runs = parseInline(source)
     expect(runs?.some(r => r.kind === "math" || r.style), source).toBe(true)
     for (const run of runs ?? []) {

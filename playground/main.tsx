@@ -1,6 +1,7 @@
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Excalidraw } from "@excalidraw/excalidraw"
+import { localeFor, locales, type Locale } from "../src/i18n"
+import { Excalidraw, languages } from "@excalidraw/excalidraw"
 import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types"
 import "@excalidraw/excalidraw/index.css"
 import { downloadScene, readScene, readSavedScene, saveScene } from "./scene"
@@ -11,33 +12,48 @@ const EnhancedCanvas = lazy(() => import("./EnhancedCanvas"))
 const params = new URLSearchParams(location.search)
 const plain = params.get("plain") === "1"
 
-const icons = {
-  本地保存: "M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 3v6h9V3M7 21v-8h10v8",
-  重新打开: "M3 11V6a2 2 0 0 1 2-2h4l3 3h6a2 2 0 0 1 2 2v2M3 11h19l-3 9H3z",
-  导入: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
-  导出: "M12 15V3M7 8l5-5 5 5M4 15v5h16v-5",
-  只读: "M2 12c5-10 15-10 20 0-5 10-15 10-20 0Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
-  退出只读: "M4 15 16 3l5 5-12 12-6 1zM13 6l5 5",
+const languageKey = "excalidraw-extensions.playground.language"
+const choices = languages.filter(lang => Object.hasOwn(locales, lang.code))
+
+function initialLanguage() {
+  try {
+    const saved = localStorage.getItem(languageKey)
+    if (saved && Object.hasOwn(locales, saved)) return localeFor(saved)
+  } catch { /* Storage is optional for local files. */ }
+  return localeFor(navigator.language)
 }
 
-function Tool({ name, title, onClick }: {
+const icons = {
+  save: "M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 3v6h9V3M7 21v-8h10v8",
+  reopen: "M3 11V6a2 2 0 0 1 2-2h4l3 3h6a2 2 0 0 1 2 2v2M3 11h19l-3 9H3z",
+  importFile: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
+  exportFile: "M12 15V3M7 8l5-5 5 5M4 15v5h16v-5",
+  view: "M2 12c5-10 15-10 20 0-5 10-15 10-20 0Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
+  edit: "M4 15 16 3l5 5-12 12-6 1zM13 6l5 5",
+}
+
+function Tool({ name, m, title, onClick }: {
+  m: typeof locales.en
   name: keyof typeof icons
   title?: string
   onClick: () => void
 }) {
-  return <button type="button" aria-label={name} title={title ?? name}
+  return <button type="button" aria-label={m[name]} title={title}
     onMouseDown={event => event.preventDefault()} onClick={onClick}>
     <svg aria-hidden="true" viewBox="0 0 24 24"><path d={icons[name]} /></svg>
-    <span>{name}</span>
+    <span>{m[name]}</span>
   </button>
 }
 
-function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataState | null; warning?: string }) {
+function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataState | null; warning?: "startupError" }) {
+  const [language, setLanguage] = useState(initialLanguage)
+  const m = locales[language]
+  useEffect(() => { document.title = m.pageTitle }, [m])
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const [readOnly, setReadOnly] = useState(false)
   const [scene, setScene] = useState({ id: 0, data: initialData })
   const [loading, setLoading] = useState(false)
-  const [notice, setNotice] = useState(warning)
+  const [notice, setNotice] = useState(warning && m[warning])
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -84,9 +100,9 @@ function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataStat
     if (!api) return
     try {
       saveScene(api)
-      setNotice("已保存到本机，刷新后可恢复")
+      setNotice(m.saved)
     } catch {
-      setNotice("本地存储不可用或空间不足，请导出图纸")
+      setNotice(m.storageError)
     }
   }
 
@@ -95,15 +111,15 @@ function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataStat
     try {
       const data = file ? await readScene(file) : await readSavedScene()
       if (!data) {
-        setNotice("还没有本地保存的图纸")
+        setNotice(m.noSave)
         return
       }
       // Mount a fresh document so files, undo history and subscriptions never cross scenes.
       setApi(null)
       setScene(prev => ({ id: prev.id + 1, data }))
-      setNotice(file ? "已导入图纸" : "已打开本地保存的图纸")
+      setNotice(undefined)
     } catch {
-      setNotice(file ? "导入失败，请选择有效的 .excalidraw 文件" : "无法打开本地图纸")
+      setNotice(m.loadError)
     } finally {
       setLoading(false)
     }
@@ -113,7 +129,7 @@ function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataStat
     excalidrawAPI: setApi,
     viewModeEnabled: readOnly,
     initialData: scene.data,
-    langCode: "zh-CN",
+    langCode: language,
   }
 
   return <main className="demo">
@@ -122,28 +138,38 @@ function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataStat
         ? <Excalidraw key={scene.id} {...canvas} />
         : <EnhancedCanvas key={scene.id} api={api} {...canvas} />}
     </Suspense>
-    <fieldset className="demo-tools" disabled={!api || loading} aria-label="演示图纸">
+    <fieldset className="demo-tools" disabled={!api || loading} aria-label={m.documents}>
       <output className="demo-notice">{notice}</output>
-      <Tool name="本地保存" title="保存到此浏览器，覆盖上一次本地保存" onClick={save} />
-      <Tool name="重新打开" title="用上一次本地保存替换当前画布" onClick={() => open()} />
+      <Tool m={m} name="save" title={m.saveHint} onClick={save} />
+      <Tool m={m} name="reopen" title={m.reopenHint} onClick={() => open()} />
       <i aria-hidden="true" />
-      <Tool name="导入" title="打开 .excalidraw 文件，替换当前画布" onClick={() => fileInput.current?.click()} />
+      <Tool m={m} name="importFile" title={m.importHint} onClick={() => fileInput.current?.click()} />
       <input hidden ref={fileInput} type="file" accept=".excalidraw,application/vnd.excalidraw+json"
         onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ""
           if (file) void open(file)
         }} />
-      <Tool name="导出" title="下载 .excalidraw 文件" onClick={() => api && downloadScene(api)} />
+      <Tool m={m} name="exportFile" onClick={() => api && downloadScene(api)} />
       <i aria-hidden="true" />
-      <Tool name={readOnly ? "退出只读" : "只读"} onClick={() => setReadOnly(!readOnly)} />
+      <Tool m={m} name={readOnly ? "edit" : "view"} onClick={() => setReadOnly(!readOnly)} />
+      <i aria-hidden="true" />
+      <select aria-label={m.language} className="demo-language" value={language}
+        onChange={event => {
+          const next = event.target.value as Locale
+          setLanguage(next)
+          setNotice(undefined)
+          try { localStorage.setItem(languageKey, next) } catch { /* Session only. */ }
+        }}>
+        {choices.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+      </select>
     </fieldset>
   </main>
 }
 
 async function start() {
   let initialData = null
-  let warning
+  let warning: "startupError" | undefined
   try {
     initialData = await readSavedScene()
     if (!initialData && params.get("sample") === "1") {
@@ -152,7 +178,7 @@ async function start() {
       initialData = await readScene(await response.blob())
     }
   } catch {
-    warning = "本地图纸读取失败，已打开空白画布"
+    warning = "startupError"
   }
   createRoot(document.getElementById("root")!).render(
     <StrictMode><Demo initialData={initialData} warning={warning} /></StrictMode>,

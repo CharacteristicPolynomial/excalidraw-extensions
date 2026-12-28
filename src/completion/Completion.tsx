@@ -1,3 +1,4 @@
+import { useMessages } from "../i18n"
 import { memo, useId, useLayoutEffect, useRef, useState } from "react"
 import type { Session } from "../core/session"
 import { layoutText, TextParts } from "../text"
@@ -32,6 +33,7 @@ function current({ editor, query }: Menu) {
 }
 
 export function Completion({ session }: { session: Session }) {
+  const m = useMessages()
   const id = useId()
   const host = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
@@ -175,14 +177,13 @@ export function Completion({ session }: { session: Session }) {
   }, [menu])
   return <div className="xee-completions xee-layer" data-theme={session.api.getAppState().theme} ref={host}>
     {menu && <div className="xee-completion" ref={list} onPointerDown={e => e.preventDefault()}>
-      <div id={id} role="listbox" aria-label="命令补全">
+      <div id={id} role="listbox" aria-label={m.complete}>
         {menu.query.items.map((command, i) =>
           <div key={command.name} role="option" id={id + "-" + i} aria-selected={i === menu.selected}
-            aria-label={"\\" + command.name + " " + command.label}
+            aria-label={"\\" + command.name + " " + m[command.label]}
             onClick={() => accept.current(i)}>
             <code><b>{"\\" + command.name.slice(0, menu.query.typed.length)}</b>{command.name.slice(menu.query.typed.length)}
               <small>{"{}".repeat(command.args)}</small></code>
-            <span>{command.label}</span>
             <Preview command={command} />
           </div>)}
       </div>

@@ -1,23 +1,34 @@
 # Excalidraw Extensions
 
-为 Excalidraw 增加两项功能。
+Two additions to Excalidraw.　[简体中文](README.zh-CN.md)
 
-- **[文字与公式](docs/guide.md#在画布上写公式)**　借用部分 LaTeX 语法，支持手绘公式、局部文字样式和命令补全。
-- **[雷达图](docs/guide.md#编辑雷达图)**　支持拖动顶点和批量编辑，框架与数据可分别配色。
+- **[Text and math](docs/guide.md#text-and-math)** — Handwritten equations, inline styles and command completion with a subset of LaTeX syntax.
+- **[Radar charts](docs/guide.md#radar-charts)** — Drag points, edit values in bulk and choose separate colors for the grid and data.
 
 ## Gallery
 
-![手绘公式与雷达图，图表标签也支持数学符号和下标](docs/metrics.png)
+![Handwritten equations and a radar chart with math in its labels](docs/metrics.png)
 
 <p align="center">
-  <img src="docs/completion.png" width="336" alt="输入反斜杠时显示的命令补全与公式预览">
-  <img src="docs/radar-editor.png" width="480" alt="雷达图顶点与数据编辑面板">
+  <img src="docs/completion-en.png" width="336" alt="Command completion with live previews">
+  <img src="docs/radar-en.png" width="480" alt="Radar chart with draggable points and the data panel">
 </p>
 
-## 项目特性
+### UI languages
 
-- **纯本地运行**　离线版内置脚本、字体和排版引擎，无需安装或联网，图纸保留在本机。
-- **原生文件格式**　保存为标准 `.excalidraw` 文件，文字源码和图形在原版中仍可编辑。
-- **持续演进**　基于 Excalidraw 的公开 API 扩展功能，沿用原生画布的编辑和撤销机制。
+English · 简体中文 · 繁體中文 · 日本語. The extension falls back to English for other languages.
 
-[下载离线版](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.5/excalidraw-extensions-playground-0.1.5.zip) · [使用指南](docs/guide.md#快速试用) · [静态部署](docs/guide.md#静态部署) · [React 接入](docs/guide.md#安装与接入)
+<p align="center">
+  <img src="docs/ui-en.png" width="198" alt="English">
+  <img src="docs/ui-zh-CN.png" width="198" alt="简体中文">
+  <img src="docs/ui-zh-TW.png" width="198" alt="繁體中文">
+  <img src="docs/ui-ja-JP.png" width="198" alt="日本語">
+</p>
+
+## Project
+
+- **Offline** — The standalone download includes the editor, fonts and math engine. Drawings stay on your device.
+- **Native files** — Text source and shapes remain editable in standard `.excalidraw` files.
+- **Built on Excalidraw** — New tools use the public API and share the editor’s selection and undo history.
+
+[Download offline](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.6/excalidraw-extensions-playground-0.1.6.zip) · [Guide](docs/guide.md#quick-start) · [Static hosting](docs/guide.md#static-hosting) · [React integration](docs/guide.md#react-integration)

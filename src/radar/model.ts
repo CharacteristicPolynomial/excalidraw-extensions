@@ -1,3 +1,5 @@
+import type { Messages } from "../i18n/locales/en"
+
 export type Point = { x: number; y: number }
 
 export const MAX_DIMENSIONS = 12
@@ -14,14 +16,14 @@ export type RadarConfig = {
   showValues: boolean
 }
 
-export const DEFAULT_CONFIG: RadarConfig = {
+export const defaultConfig = (m: Messages): RadarConfig => ({
   dims: [
-    { name: "准确率", value: 90 },
-    { name: "时效性", value: 80 },
-    { name: "鲁棒性", value: 65 },
-    { name: "资源效率", value: 85 },
-    { name: "覆盖度", value: 70 },
-    { name: "预测能力", value: 55 },
+    { name: m.accuracy, value: 90 },
+    { name: m.timeliness, value: 80 },
+    { name: m.robustness, value: 65 },
+    { name: m.efficiency, value: 85 },
+    { name: m.coverage, value: 70 },
+    { name: m.prediction, value: 55 },
   ],
   color: "#343a40",
   fillColor: "#a5d8ff",
@@ -30,7 +32,7 @@ export const DEFAULT_CONFIG: RadarConfig = {
   roughness: 1,
   fill: "hachure",
   showValues: true,
-}
+})
 
 // Pair the four pale 0.18.1 background swatches with legible ink. For a
 // custom pale swatch, bring down the lightness while keeping its hue.
@@ -80,26 +82,26 @@ export function formatDimensions(dims: RadarConfig["dims"]) {
 
 // Read the last token as the value. Names can contain spaces and digits.
 // A tab between cells works directly when pasting two spreadsheet columns.
-export function parseDimensions(text: string): { dims: RadarConfig["dims"] } | { error: string; line?: number } {
+export function parseDimensions(text: string): { dims: RadarConfig["dims"] } | { error: keyof Messages; line?: number } {
   const dims: RadarConfig["dims"] = []
   for (const [i, raw] of text.split(/\r\n?|\n/).entries()) {
     const line = raw.trim()
     if (!line) continue
-    const invalid = (error: string) => ({ line: i + 1, error })
-    if (dims.length === MAX_DIMENSIONS) return invalid("最多 " + MAX_DIMENSIONS + " 个维度")
+    const invalid = (error: keyof Messages) => ({ line: i + 1, error })
+    if (dims.length === MAX_DIMENSIONS) return invalid("tooMany")
     let split = line.length
     while (split > 0 && !/\s/u.test(line[split - 1])) split--
     const name = line.slice(0, split).trimEnd()
     const value = line.slice(split)
-    if (!name) return invalid("名称和数值间留空格")
-    if (name.length > 40) return invalid("名称最多 40 个字符")
-    if (/[\u0000-\u001f\u007f]/.test(name)) return invalid("只需名称和数值两列")
+    if (!name) return invalid("space")
+    if (name.length > 40) return invalid("longName")
+    if (/[\u0000-\u001f\u007f]/.test(name)) return invalid("columns")
     if (!/^\d{1,3}$/.test(value) || Number(value) > 100) {
-      return invalid("请输入 0–100 的整数")
+      return invalid("integer")
     }
     dims.push({ name, value: Number(value) })
   }
-  return dims.length < 3 ? { error: "至少需要 3 个维度" } : { dims }
+  return dims.length < 3 ? { error: "tooFew" } : { dims }
 }
 
 export function axisEnd(center: Point, radius: number, index: number, count: number): Point {

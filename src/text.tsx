@@ -1,3 +1,4 @@
+import { useMessages, format } from "./i18n"
 import { FONT_FAMILY } from "@excalidraw/excalidraw"
 import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types"
 import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react"
@@ -130,11 +131,12 @@ export function RenderedText({ element, layout, x, y, zoom, index, fontsVersion,
 }
 
 export function TextParts({ layout, tips = false }: { layout: Layout; tips?: boolean }) {
+  const m = useMessages()
   return <>{layout.parts.map(({ content, style }, i) => {
     if (typeof content !== "string" && "message" in content) {
       const { source, start, end, message } = content
       if (!tips) return source
-      return <span key={i}>{source.slice(0, start)}<span className="xee-invalid" data-xee-error={message}>
+      return <span key={i}>{source.slice(0, start)}<span className="xee-invalid" data-xee-error={format(m[message.key], message.value ?? m.command)}>
         {source.slice(start, end)}
       </span>{source.slice(end)}</span>
     }

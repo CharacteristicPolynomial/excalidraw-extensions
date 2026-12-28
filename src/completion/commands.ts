@@ -1,44 +1,45 @@
+import type { Messages } from "../i18n/locales/en"
 import { symbols } from "../help/commands"
 import { inMath, sourceLimit } from "../formula/parse"
 
 export type Command = {
   name: string
-  label: string
+  label: keyof Messages
   preview: string
   args: number
   text: boolean
 }
 
-const styles: Command[] = [
-  ["textbf", "加粗", "重点"], ["emph", "强调", "Focus"], ["textcolor", "颜色", "蓝色"],
-  ["underline", "下划线", "重点"], ["textit", "斜体", "Text"], ["texttt", "等宽", "Code"],
-  ["sout", "删除线", "旧版"],
-].map(([name, label, sample]) => ({
-  name, label, preview: "\\" + name + (name === "textcolor" ? "{#1971c2}" : "") + "{" + sample + "}",
+const styles: Command[] = ([
+  ["textbf", "bold"], ["emph", "emphasis"], ["textcolor", "color"],
+  ["underline", "underline"], ["textit", "italic"], ["texttt", "mono"],
+  ["sout", "strike"],
+] as const).map(([name, label]) => ({
+  name, label, preview: "\\" + name + (name === "textcolor" ? "{#1971c2}" : "") + "{Aa}",
   args: name === "textcolor" ? 2 : 1, text: true,
 }))
 
 // Examples are only used for previews. Insertion leaves the arguments empty.
-const templates = [
-  ["frac", "分数", "{a}{b}"], ["sqrt", "平方根", "{x}"], ["sum", "求和"], ["int", "积分"],
-  ["alpha", "阿尔法"], ["pi", "圆周率"], ["infty", "无穷"], ["beta", "贝塔"],
-  ["gamma", "伽马"], ["Gamma", "大写伽马"], ["delta", "德尔塔"], ["Delta", "大写德尔塔"],
-  ["theta", "西塔"], ["lambda", "拉姆达"], ["sigma", "西格玛"], ["omega", "欧米伽"],
-  ["dfrac", "大分数", "{a}{b}"], ["tfrac", "小分数", "{a}{b}"], ["binom", "二项式", "{n}{k}"],
-  ["text", "公式内文字", "{abc}"], ["mathbf", "粗体", "{v}"], ["mathbb", "双线体", "{R}"],
-  ["mathcal", "花体", "{F}"], ["mathrm", "正体", "{x}"], ["mathit", "斜体", "{x}"],
-  ["mathfrak", "哥特体", "{A}"], ["vec", "向量", "{v}"], ["hat", "帽号", "{x}"],
-  ["bar", "上划线", "{x}"], ["overline", "上划线", "{AB}"], ["overrightarrow", "向量", "{AB}"],
-  ["dot", "点号", "{x}"], ["ddot", "双点号", "{x}"], ["tilde", "波浪号", "{x}"],
-  ["boxed", "方框", "{x}"], ["operatorname", "算子", "{rank}"],
-  ["sin", "正弦"], ["cos", "余弦"], ["tan", "正切"], ["log", "对数"], ["ln", "自然对数"],
-  ["lim", "极限"], ["exp", "指数"], ["max", "最大值"], ["min", "最小值"],
-  ["prod", "连乘"], ["partial", "偏导"], ["nabla", "梯度"], ["times", "乘号"], ["pm", "正负号"],
-  ["rightarrow", "右箭头"], ["leftarrow", "左箭头"], ["Rightarrow", "推出"], ["approx", "近似"],
+const templates: [string, keyof Messages, string?][] = [
+  ["frac", "fraction", "{a}{b}"], ["sqrt", "squareRoot", "{x}"], ["sum", "sum"], ["int", "integral"],
+  ["alpha", "alpha"], ["pi", "pi"], ["infty", "infinity"], ["beta", "beta"],
+  ["gamma", "gamma"], ["Gamma", "bigGamma"], ["delta", "delta"], ["Delta", "bigDelta"],
+  ["theta", "theta"], ["lambda", "lambda"], ["sigma", "sigma"], ["omega", "omega"],
+  ["dfrac", "largeFrac", "{a}{b}"], ["tfrac", "smallFrac", "{a}{b}"], ["binom", "binom", "{n}{k}"],
+  ["text", "inMath", "{abc}"], ["mathbf", "mathBold", "{v}"], ["mathbb", "blackboard", "{R}"],
+  ["mathcal", "calligraphic", "{F}"], ["mathrm", "roman", "{x}"], ["mathit", "italic", "{x}"],
+  ["mathfrak", "fraktur", "{A}"], ["vec", "vector", "{v}"], ["hat", "hat", "{x}"],
+  ["bar", "bar", "{x}"], ["overline", "bar", "{AB}"], ["overrightarrow", "vector", "{AB}"],
+  ["dot", "dot", "{x}"], ["ddot", "ddot", "{x}"], ["tilde", "tilde", "{x}"],
+  ["boxed", "box", "{x}"], ["operatorname", "operator", "{rank}"],
+  ["sin", "sin"], ["cos", "cos"], ["tan", "tan"], ["log", "log"], ["ln", "ln"],
+  ["lim", "limit"], ["exp", "exp"], ["max", "max"], ["min", "min"],
+  ["prod", "product"], ["partial", "partial"], ["nabla", "gradient"], ["times", "times"], ["pm", "pm"],
+  ["rightarrow", "right"], ["leftarrow", "left"], ["Rightarrow", "implies"], ["approx", "approx"],
 ]
 const math: Command[] = []
 const known = new Set<string>()
-for (const [name, label = "符号", example = ""] of [...templates, ...symbols.map(name => [name])]) {
+for (const [name, label = "symbol", example = ""] of [...templates, ...symbols.map(name => [name] as const)]) {
   if (known.has(name)) continue
   known.add(name)
   math.push({ name, label, preview: "$\\" + name + example + "$",

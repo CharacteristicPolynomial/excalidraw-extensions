@@ -1,8 +1,10 @@
+import { useMessages } from "../i18n"
 import { useLayoutEffect, useRef } from "react"
 
 // Measure only the extension's marks. The canvas and the native textarea
 // keep all input, selection, hit testing and caret behavior.
 export function ErrorTip({ theme, editing }: { theme: string; editing?: string }) {
+  const messages = useMessages()
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const tip = ref.current!
@@ -45,5 +47,5 @@ export function ErrorTip({ theme, editing }: { theme: string; editing?: string }
       document.removeEventListener("pointerdown", dismiss, true)
     }
   })
-  return <div className="xee-formula-error" ref={ref} role="status" data-theme={theme} />
+  return <div className="xee-formula-error" ref={ref} role="status" data-theme={theme} aria-label={messages.textMath} />
 }

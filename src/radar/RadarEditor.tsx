@@ -1,3 +1,4 @@
+import { useMessages, format } from "../i18n"
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 import { sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw"
 import type { EditContext } from "../core/extensions"
@@ -27,6 +28,7 @@ function release(drag: Drag | null) {
 
 export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnchor, openPanel, closePanel, focusCanvas, commit }:
   EditContext & { instance: Radar }) {
+  const m = useMessages()
   const { center, radius, config } = instance
   const [preview, show] = useState<RadarConfig | null>(null)
   const drag = useRef<Drag | null>(null)
@@ -50,8 +52,8 @@ export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnc
     if (config.dims.length >= MAX_DIMENSIONS) return
     const dims = config.dims.slice()
     let n = dims.length + 1
-    while (dims.some(d => d.name === "维度 " + n)) n++
-    dims.push({ name: "维度 " + n, value: 50 })
+    while (dims.some(d => d.name === format(m.dimension, n))) n++
+    dims.push({ name: format(m.dimension, n), value: 50 })
     const next = { ...config, dims }
     pending.current = { field: { role: "label", index: dims.length - 1 }, config: next }
     apply(next)

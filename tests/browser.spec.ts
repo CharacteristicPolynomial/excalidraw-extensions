@@ -1,3 +1,4 @@
+import { locales } from "../src/i18n"
 import { expect, test, type Page } from "@playwright/test"
 import { readFile } from "node:fs/promises"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
@@ -197,7 +198,7 @@ test.beforeEach(async ({ context, page, baseURL }) => {
   await open(page)
 })
 
-test("1. 插入六维图，拖动时效性，一次撤销和重做", async ({ page }) => {
+test("Insert a six-axis chart and undo a vertex drag", async ({ page }) => {
   const initial = await insert(page)
   expect(selected(initial).meta!.config!.dims.map(d => d.value)).toEqual([90, 80, 65, 85, 70, 55])
   await checkVertex(page, 1, 80)
@@ -223,7 +224,7 @@ test("1. 插入六维图，拖动时效性，一次撤销和重做", async ({ pa
   await expect(panel(page)).toBeHidden()
 })
 
-test("2. 原生平移、缩放、移动、等比缩放，零值、满值及 3 至 12 维", async ({ page }) => {
+test("Pan, zoom, move and resize charts with three to twelve axes", async ({ page }) => {
   const initial = await insert(page)
   await page.keyboard.down("Space")
   await drag(page, { x: 320, y: 650 }, { x: 260, y: 675 })
@@ -331,7 +332,7 @@ test("2. 原生平移、缩放、移动、等比缩放，零值、满值及 3 �
   await expect(panel(page)).toBeVisible()
 })
 
-test("3. 复制隔离、解组、独立移动文字、撤销恢复和保护条件", async ({ page, context }) => {
+test("Copy, ungroup, undo and isolate unrelated selections", async ({ page, context }) => {
   const original = selected(await insert(page))
   await page.keyboard.press("Control+d")
   await expect.poll(async () => polygons(await scene(page)).length).toBe(2)
@@ -418,7 +419,7 @@ async function drawRectangle(page: Page) {
   return rectangle!
 }
 
-test("4. 本地重开、刷新、跨页面文件导入、原版画布和无关图元", async ({ page, browser, baseURL }) => {
+test("Restore drawings across reloads, file imports and plain canvases", async ({ page, browser, baseURL }) => {
   const rectangle = await drawRectangle(page)
   await insert(page)
   await moveGroup(page, -230, 0)
@@ -447,7 +448,7 @@ test("4. 本地重开、刷新、跨页面文件导入、原版画布和无关�
 
   // Isolated contexts have no local data from the exporting page.
   for (const plain of [false, true]) {
-    const fresh = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } })
+    const fresh = await browser.newPage({ baseURL, locale: "zh-CN", viewport: { width: 1440, height: 900 } })
     await fresh.route("**/*", route =>
       new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort())
     await open(fresh, plain)
@@ -502,7 +503,7 @@ function allRecords(page: Page) {
   return page.evaluate(() => (window as TestWindow).__draw!.getSceneElementsIncludingDeleted())
 }
 
-test("5. 拖动中的组件被修改或删除时放弃提交", async ({ page }) => {
+test("Cancel a drag if its target changes or disappears", async ({ page }) => {
   const initial = await insert(page)
   const id = selected(initial).id
   await startVertexDrag(page, 1, 45)
@@ -524,7 +525,7 @@ test("5. 拖动中的组件被修改或删除时放弃提交", async ({ page }) 
   expect(records.every(el => el.isDeleted)).toBe(true)
 })
 
-test("6. 拖动期间保留外部更新、已删除记录、图层顺序及第三方数据", async ({ page }) => {
+test("Preserve concurrent changes, deleted elements and stacking order", async ({ page }) => {
   const rectangle = await drawRectangle(page)
   await page.keyboard.press("Control+a")
   await page.keyboard.press("Control+d")
@@ -555,7 +556,7 @@ test("6. 拖动期间保留外部更新、已删除记录、图层顺序及第�
   expect(after.filter(e => !annotated.includes(e.id) && e.id !== rectangle.id)).toEqual(unchanged)
 })
 
-test("7. 组内编辑、锁定、旋转和成员缺失时隐藏控件并保留场景", async ({ page }) => {
+test("Protect locked, rotated, incomplete and partially edited groups", async ({ page }) => {
   const s = await insert(page)
   const id = selected(s).id
   const enterGroup = (group: string | null) => page.evaluate(editingGroupId => {
@@ -584,7 +585,7 @@ test("7. 组内编辑、锁定、旋转和成员缺失时隐藏控件并保留�
   expect(polygons(await scene(page))).toEqual(polygons(s))
 })
 
-test("8. 紧凑窗口加载原生示例，六组名称与数值都在工具栏之间", async ({ page }) => {
+test("Open the sample in a compact viewport", async ({ page }) => {
   await page.setViewportSize({ width: 651, height: 523 })
   await page.goto("/?sample=1&e2e=1")
   await ready(page)
@@ -606,7 +607,7 @@ test("8. 紧凑窗口加载原生示例，六组名称与数值都在工具栏�
   await checkVertex(page, 1, 50)
 })
 
-test("9. 面板内拖动即生效，直接保存输入值，刷新后图形与配置一致", async ({ page }) => {
+test("Save the current panel edit and restore it on reload", async ({ page }) => {
   const original = selected(await insert(page))
   await expect(batch(page)).toBeVisible()
   const reloadAndSelect = async () => {
@@ -643,7 +644,7 @@ test("9. 面板内拖动即生效，直接保存输入值，刷新后图形与�
   await checkVertex(page, 1, 37)
 })
 
-test("10. 不同窗口尺寸和画布缩放下新建的雷达图半径均为 164，文字均为 20", async ({ page }) => {
+test("Keep initial dimensions independent of viewport and zoom", async ({ page }) => {
   function checkSize(s: Scene) {
     const members = s.elements.filter(el => el.group === selected(s).group)
     const axes = members.filter(el => el.meta?.role === "axis")
@@ -676,9 +677,9 @@ test("10. 不同窗口尺寸和画布缩放下新建的雷达图半径均为 164
   checkSize(compact)
 })
 
-test.describe("README 示例", () => {
+test.describe("Gallery", () => {
   test.use({ deviceScaleFactor: 2 })
-  test("高分屏上公式周围的图形和拖动预览使用画布尺寸", async ({ page }) => {
+  test("Match canvas dimensions on high-density displays", async ({ page }) => {
     await loadFile(page, await readFile("examples/metrics.excalidraw"))
     await expect(page.locator(".xee-math-layer .xee-math")).toHaveCount(7)
     const checkScale = async (selector: string) => {
@@ -702,7 +703,7 @@ test.describe("README 示例", () => {
   })
 })
 
-test("雷达标签复用画布公式排版，预览、拖动、原位编辑、改字号和重开保留源码", async ({ page }) => {
+test("Render math in radar labels across edits, font changes and reopening", async ({ page }) => {
   await insert(page)
   const lines = await batchLines(page)
   lines[0] = "$F_1$ 90"
@@ -753,7 +754,7 @@ test("雷达标签复用画布公式排版，预览、拖动、原位编辑、�
   await checkLayout()
 })
 
-test("雷达配色分开控制框架和数据，撤销、重做及保存后仍保留浅色网格和填充", async ({ page }) => {
+test("Separate frame and data colors through undo and reload", async ({ page }) => {
   await insert(page)
   const inspector = page.getByRole("region", { name: "选定形状操作" })
   const pick = (name: string) => inspector.getByRole("button", { name, exact: true }).click()
@@ -794,7 +795,7 @@ test("雷达配色分开控制框架和数据，撤销、重做及保存后仍�
   await check("#1971c2", "#2f9e44", "#b2f2bb")
 })
 
-test("11. 原生左侧样式修改后仍可拖动，图元样式逐项保留", async ({ page }) => {
+test("Preserve native styles during a drag", async ({ page }) => {
   const initial = await insert(page)
   const inspector = page.getByRole("region", { name: "选定形状操作" })
   // The native region has zero height. Its positioned controls are visible.
@@ -871,7 +872,7 @@ test("11. 原生左侧样式修改后仍可拖动，图元样式逐项保留", a
   await expect(handles(page)).toHaveCount(6)
 })
 
-test("12. 默认在工具栏旁显示独立入口并保留原生素材库", async ({ page }) => {
+test("Keep the library and place extension tools next to the toolbar", async ({ page }) => {
   await page.locator("label").filter({ has: page.getByRole("checkbox", { name: "素材库", exact: true }) }).click()
   await expect(page.getByRole("tabpanel")).toBeVisible()
   await button(page, "关闭").click()
@@ -890,7 +891,7 @@ test("12. 默认在工具栏旁显示独立入口并保留原生素材库", asyn
   await expect(panel(page)).toBeHidden()
 })
 
-test("13. 原生大号文字避开轴端，单步撤销、重做恢复相应尺寸和位置", async ({ page }) => {
+test("Place large text outside the axes and undo font changes", async ({ page }) => {
   const initial = await insert(page)
   const layout = (s: Scene) => s.elements.filter(e => e.type === "text").map(e => ({
     id: e.id, size: e.fontSize,
@@ -917,7 +918,7 @@ test("13. 原生大号文字避开轴端，单步撤销、重做恢复相应尺�
   await expect(handles(page)).toHaveCount(6)
 })
 
-test("14. 三个 40 字中文名称调整字号、显隐数值与字体后仍可拖动", async ({ page }) => {
+test("Fit long CJK labels across font and value changes", async ({ page }) => {
   await insert(page)
   await expect(batch(page)).toBeVisible()
   const names = ["预测能力", "资源效率", "综合评价"].map(name => name.repeat(10))
@@ -951,7 +952,7 @@ test("14. 三个 40 字中文名称调整字号、显隐数值与字体后仍可
   expect(names.map((_, i) => member(final, "label", i).text)).toEqual(names)
 })
 
-test("15. 图上切换选择，直接编辑维度文本，临时让位原生侧栏", async ({ page }) => {
+test("Switch charts and yield to the native sidebar", async ({ page }) => {
   await page.goto("/?floating=0&e2e=1")
   await ready(page)
   await expect(panel(page)).toBeHidden()
@@ -1017,7 +1018,7 @@ async function textPoint(page: Page, role: "label" | "value", index: number) {
   return view(s, { x: e.x + e.width / 2, y: e.y + e.height / 2 })
 }
 
-test("16. 原位中文输入、Tab、无效值、预览和取消，拖动文字仍能移动组", async ({ page }) => {
+test("Support IME input, validation, Tab and dragging from labels", async ({ page }) => {
   await insert(page)
   const point = await textPoint(page, "label", 1)
   await page.mouse.click(point.x, point.y)
@@ -1064,7 +1065,7 @@ test("16. 原位中文输入、Tab、无效值、预览和取消，拖动文字�
   await expect(panel(page)).toBeVisible()
 })
 
-test("17. 面板追加维度，图上自动选中新名称，悬停删除和撤销", async ({ page }) => {
+test("Add, focus, delete and restore a dimension", async ({ page }) => {
   await insert(page)
   const remove = page.getByTestId("radar-remove-axis")
   await expect(page.getByTestId("radar-add-axis")).toHaveCount(0)
@@ -1094,7 +1095,7 @@ test("17. 面板追加维度，图上自动选中新名称，悬停删除和撤�
   await checkVertex(page, 6, 50)
 })
 
-test("18. 选中即显示无标题操作，右键只保留原生菜单", async ({ page }) => {
+test("Show the panel on selection and preserve native context menus", async ({ page }) => {
   await insert(page)
   await expect(panel(page)).toHaveCSS("font-size", "12px")
   await expect(panel(page).getByText(/雷达参数|圆形网格/)).toHaveCount(0)
@@ -1117,7 +1118,7 @@ test("18. 选中即显示无标题操作，右键只保留原生菜单", async (
   await expect(panel(page)).toBeHidden()
 })
 
-test("19. 原生边角切换圆形与多边形网格，能力图始终直线闭合，逐步撤销重做、拖动和文件往返", async ({ page }) => {
+test("Switch grid shapes and preserve polygon geometry through undo and import", async ({ page }) => {
   const initial = await insert(page)
   const corners = (name: string) => page.getByRole("region", { name: "选定形状操作" })
     .getByTitle(name, { exact: true }).click()
@@ -1188,7 +1189,7 @@ test("19. 原生边角切换圆形与多边形网格，能力图始终直线闭�
   await verify(false)
 })
 
-test("20. 五维圆形网格仅显示五个手柄，零值重合、缩放和维度变化后仍可拖动", async ({ page }) => {
+test("Drag overlapping vertices in circular charts at different zoom levels", async ({ page }) => {
   await insert(page)
   await expect(batch(page)).toBeVisible()
   await commitLines(page, (await batchLines(page)).slice(0, 5))
@@ -1241,13 +1242,13 @@ test("20. 五维圆形网格仅显示五个手柄，零值重合、缩放和维�
   await checkVertex(page, 11, 77)
 })
 
-test("21. 文本批量改名、排序和增删一次提交，出错标出行，Esc 放弃预览", async ({ page }) => {
+test("Validate and commit multiline data in one transaction", async ({ page }) => {
   const original = await insert(page)
   await expect(batch(page)).toBeVisible()
   const input = batch(page)
   await expect(input).not.toBeFocused()
   const initialText = await input.inputValue()
-  await expect(input).toHaveAttribute("placeholder", "每行一项，名称和数值用空格分隔")
+  await expect(input).toHaveAttribute("placeholder", "A 90\nB 80\nC 70")
   await expect(input).not.toHaveAttribute("title")
   await input.clear()
   await expect(panel(page).locator("textarea:placeholder-shown")).toHaveCount(1)
@@ -1285,7 +1286,7 @@ test("21. 文本批量改名、排序和增删一次提交，出错标出行，E
   await checkVertex(page, 3, 63)
 })
 
-test("22. 圆润后改层数、批量减维再切回尖锐，可连续撤销至空白再完整重做", async ({ page }) => {
+test("Undo and redo changes to grid shape, levels and axes", async ({ page }) => {
   await insert(page)
   const corners = (name: string) => page.getByRole("region", { name: "选定形状操作" })
     .getByTitle(name, { exact: true }).click()
@@ -1324,7 +1325,7 @@ test("22. 圆润后改层数、批量减维再切回尖锐，可连续撤销至�
   await checkVertex(page, 1, 50)
 })
 
-test("关闭面板后单击已选雷达图可重开，拖动不重开", async ({ page }) => {
+test("Reopen a closed panel on click but not drag", async ({ page }) => {
   const initial = await insert(page)
   const center = member(initial, "axis", 0).points[0]
   const original = await allRecords(page)
@@ -1360,7 +1361,7 @@ test("关闭面板后单击已选雷达图可重开，拖动不重开", async ({
   expect((await batchLines(page))[1]).toBe("时效性 66")
 })
 
-test("23. 点选外框内空白并保持整组，外框以外的选框留白不触发", async ({ page }) => {
+test("Select inside the frame without capturing outer margins", async ({ page }) => {
   const initial = await insert(page)
   const center = member(initial, "axis", 0).points[0]
   const at = (s: Scene, dx: number, dy: number) => view(s, { x: center.x + dx, y: center.y + dy })
@@ -1407,7 +1408,7 @@ test("23. 点选外框内空白并保持整组，外框以外的选框留白不�
   await checkVertex(page, 1, 80)
 })
 
-test("24. 快速双击四维圆图文字只改内容，双击图形保持整组，主动组内编辑仍可用", async ({ page }) => {
+test("Double-click to edit text without entering a group", async ({ page }) => {
   await insert(page)
   await commitLines(page, (await batchLines(page)).slice(0, 4))
   await field(page, "显示数值").uncheck()
@@ -1462,7 +1463,7 @@ test("24. 快速双击四维圆图文字只改内容，双击图形保持整组�
   expect(await groupState()).toEqual([1, true, false])
 })
 
-test("25. 黑框内空白不抢框选、只读、原生工具和其他图形的点击", async ({ page }) => {
+test("Respect selection boxes, view mode, native tools and other shapes", async ({ page }) => {
   const s = await insert(page)
   const c = member(s, "axis", 0).points[0]
   const p = view(s, { x: c.x + 125, y: c.y - 35 })
@@ -1487,7 +1488,7 @@ test("25. 黑框内空白不抢框选、只读、原生工具和其他图形的�
   await expect(handles(page)).toHaveCount(0)
 })
 
-test("26. 面板在数据编辑期间固定，整图移动时持续跟随并重置，重选自动定位", async ({ page }) => {
+test("Pin the panel during edits and follow chart movement", async ({ page }) => {
   const original = await insert(page)
   const pos = async () => {
     const rect = (await panel(page).boundingBox())!
@@ -1556,7 +1557,7 @@ test("26. 面板在数据编辑期间固定，整图移动时持续跟随并重�
   expect(await pos()).toEqual({ ...reset, y: reset.y + 4 })
 })
 
-test("27. Esc 不单独关闭雷达面板，文本输入和拖动中只取消本次操作", async ({ page }) => {
+test("Handle Escape during editing and dragging", async ({ page }) => {
   await insert(page)
   const bothVisible = async () => {
     await expect(page.getByTitle("圆润", { exact: true })).toBeVisible()
@@ -1580,7 +1581,7 @@ test("27. Esc 不单独关闭雷达面板，文本输入和拖动中只取消本
   await expect(panel(page)).toBeHidden()
 })
 
-test("28. 面板和文本框始终保留十二行，增删、校验错误、改名和显隐时边界固定", async ({ page }) => {
+test("Keep panel dimensions stable during edits and errors", async ({ page }) => {
   await insert(page)
   const text = batch(page)
   const boxes = async () => [await panel(page).boundingBox(), await text.boundingBox()]
@@ -1606,7 +1607,7 @@ test("28. 面板和文本框始终保留十二行，增删、校验错误、改�
   expect(await boxes()).toEqual(initial)
 })
 
-test("29. 错误气泡贴着出错行，随滚动和面板位置避让，改对后消失", async ({ page }) => {
+test("Anchor validation messages to their row and avoid clipping", async ({ page }) => {
   await insert(page)
   const text = batch(page)
   const tip = panel(page).getByRole("alert")
@@ -1646,7 +1647,7 @@ test("29. 错误气泡贴着出错行，随滚动和面板位置避让，改对�
   await expect(button(page, "关闭面板")).toBeInViewport({ ratio: 1 })
 })
 
-test("30. 面板所有留白都能拖动，文本仍能选中，各个表单控件不误拖", async ({ page }) => {
+test("Drag panel margins without interfering with fields", async ({ page }) => {
   await insert(page)
   const card = panel(page)
   const text = batch(page)
@@ -1685,7 +1686,7 @@ test("30. 面板所有留白都能拖动，文本仍能选中，各个表单控�
   await expect(card).toBeHidden()
 })
 
-test("31. 增强工具与原生更多工具在两种主题和窗口宽度下对齐，侧栏保留三个等宽图标", async ({ page }) => {
+test("Align the extension tool across themes and viewport sizes", async ({ page }) => {
   await page.goto("/?floating=0&e2e=1")
   await ready(page)
   const metrics = async (name: RegExp) => {
@@ -1737,7 +1738,7 @@ test("31. 增强工具与原生更多工具在两种主题和窗口宽度下对�
   }
 })
 
-test("32. 雷达控件和原生样式栏都取消 Ctrl 滚轮网页缩放，保留文本滚动和画布缩放", async ({ page }) => {
+test("Prevent browser zoom over controls while preserving canvas zoom", async ({ page }) => {
   const start = await insert(page)
   // Headless browsers may not apply page zoom. Check the real wheel event's
   // final cancellation flag even when propagation stops before bubbling.
@@ -1824,11 +1825,12 @@ async function beginCommand(page: Page, x = 405, y = 305) {
   return editor
 }
 
-test("命令补全支持键盘、嵌套参数、撤销和原生编辑", async ({ page }) => {
+test("Complete commands with nested arguments and undo", async ({ page }) => {
   const editor = await beginCommand(page)
   const list = completion(page)
   await page.keyboard.insertText("条件 \\")
   await expect(list.getByRole("option")).toHaveCount(6)
+  await expect(list.locator("[role=option] > span:not(.xee-completion-preview)")).toHaveCount(0)
   await expect(page.locator(".xee-completion footer, .xee-completion kbd")).toHaveCount(0)
   await page.keyboard.press("ArrowDown")
   await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName("\\emph 强调")
@@ -1858,7 +1860,7 @@ test("命令补全支持键盘、嵌套参数、撤销和原生编辑", async ({
   await expect.poll(async () => (await scene(page)).elements[0]?.text).toBe(source)
 })
 
-test("命令补全跳出分母后能续写公式，随后 Tab 和 Shift+Tab 恢复原生缩进", async ({ page }) => {
+test("Continue a formula after a fraction and restore native indentation", async ({ page }) => {
   const editor = await beginCommand(page)
   await page.keyboard.insertText("结果。")
   await page.keyboard.press("ArrowLeft")
@@ -1896,7 +1898,7 @@ test("命令补全跳出分母后能续写公式，随后 Tab 和 Shift+Tab 恢�
   await expect(editor).toHaveValue("\\textcolor{red}{\\emph{重点}内容}。")
 })
 
-test("命令补全用 Enter 接受选中项，Ctrl+Enter 直接提交原文", async ({ page }) => {
+test("Accept suggestions with Enter and submit the source with Ctrl+Enter", async ({ page }) => {
   const editor = await beginCommand(page)
   const list = completion(page)
   await page.keyboard.insertText("说明 \\")
@@ -1918,7 +1920,7 @@ test("命令补全用 Enter 接受选中项，Ctrl+Enter 直接提交原文", as
   expect((await scene(page)).elements[0].text).toBe(source)
 })
 
-test("命令补全跟随换行缩放、右下角翻转、点击和 Esc 不提交编辑", async ({ page }) => {
+test("Position suggestions near edges and dismiss without submitting", async ({ page }) => {
   const editor = await beginCommand(page, 1160, 670)
   const list = completion(page)
   await page.keyboard.insertText("示例\n$\\")
@@ -1952,7 +1954,7 @@ test("命令补全跟随换行缩放、右下角翻转、点击和 Esc 不提交
   await expect.poll(offset).toBeGreaterThan(first + 3)
 })
 
-test("命令补全在输入法组字期间暂停，雷达图两种输入框都能补全", async ({ page }) => {
+test("Suspend suggestions during composition and support both radar fields", async ({ page }) => {
   await insert(page)
   const list = completion(page)
   const point = await textPoint(page, "label", 1)
@@ -1994,7 +1996,7 @@ test("命令补全在输入法组字期间暂停，雷达图两种输入框都�
   await expect(handles(page)).toHaveCount(6)
 })
 
-test("普通文字直接使用局部样式，编辑、撤销、保存和重开保留原文", async ({ page }) => {
+test("Preserve inline text styles through editing, undo and reload", async ({ page }) => {
   const input = "\\textbf{结论} \\emph{Focus} \\textcolor{#1971c2}{\\underline{重点}} \\sout{旧} \\texttt{v2}"
   await typeText(page, input)
   const block = math(page)
@@ -2021,7 +2023,7 @@ test("普通文字直接使用局部样式，编辑、撤销、保存和重开�
   expect((await scene(page)).elements).toMatchObject([{ type: "text", text: input }])
 })
 
-test("雷达图标签在预览和提交后保留文字样式及公式", async ({ page }) => {
+test("Keep inline styles in radar labels through preview and commit", async ({ page }) => {
   await insert(page)
   const lines = await batchLines(page)
   lines[0] = "\\textbf{精度} $P$ 90"
@@ -2038,7 +2040,7 @@ test("雷达图标签在预览和提交后保留文字样式及公式", async ({
   expect((await batchLines(page))[0]).toBe("\\textbf{精度} $P$ 65")
 })
 
-test("33. 原生 T 混排，双击返回一整段带分隔符的原文，原生撤销、重做和删除", async ({ page }) => {
+test("Edit mixed text and math as one native element", async ({ page }) => {
   await tools(page).click()
   await expect(button(page, "雷达图")).toBeVisible()
   await expect(button(page, "数学公式")).toHaveCount(0)
@@ -2067,7 +2069,7 @@ test("33. 原生 T 混排，双击返回一整段带分隔符的原文，原生�
   await expect(math(page)).toContainText("新公式")
 })
 
-test("34. 原生文字样式、手写字体、拖动、复制和改副本", async ({ page }) => {
+test("Apply native text styles, move and edit a copy independently", async ({ page }) => {
   await typeText(page, mixed)
   await page.mouse.click(530, 398)
   const style = page.getByRole("region", { name: "选定形状操作" })
@@ -2094,7 +2096,7 @@ test("34. 原生文字样式、手写字体、拖动、复制和改副本", asyn
   expect((await scene(page)).elements.map(e => e.text)).toEqual([mixed, "改成 $z$"])
 })
 
-test("35. 粘贴跨行矩阵，错误命令、未闭合分隔符、普通价格保留原文，雷达图独立", async ({ page, context }) => {
+test("Paste matrices and preserve malformed math and ordinary prices", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   await insert(page)
   await page.mouse.dblclick(390, 150)
@@ -2114,7 +2116,7 @@ test("35. 粘贴跨行矩阵，错误命令、未闭合分隔符、普通价格�
   expect(polygons(await scene(page))).toHaveLength(1)
 })
 
-test("36. 标准场景只存 text，刷新、只读、全新导入仍排版，原版看到原文", async ({ page, browser, baseURL }) => {
+test("Round-trip text in standard files with and without the extension", async ({ page, browser, baseURL }) => {
   await typeText(page, mixed)
   await button(page, "本地保存").click()
   await page.reload()
@@ -2131,7 +2133,7 @@ test("36. 标准场景只存 text，刷新、只读、全新导入仍排版，�
   expect(file.elements[0].customData).toBeUndefined()
   expect(Object.keys(file.files || {})).toEqual([])
   for (const plain of [true, false]) {
-    const fresh = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } })
+    const fresh = await browser.newPage({ baseURL, locale: "zh-CN", viewport: { width: 1440, height: 900 } })
     await fresh.route("**/*", route =>
       new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort())
     await open(fresh, plain)
@@ -2146,7 +2148,7 @@ test("36. 标准场景只存 text，刷新、只读、全新导入仍排版，�
   }
 })
 
-test("37. 普通文本预热原生字体后断网，第一次数学排版和再次编辑均无请求", async ({ page, context }) => {
+test("Render and edit math offline after native fonts load", async ({ page, context }) => {
   await typeText(page, "abc 123 xyz")
   await page.evaluate(() => document.fonts.ready.then(() => true))
   const requests: string[] = []
@@ -2168,7 +2170,7 @@ test("37. 普通文本预热原生字体后断网，第一次数学排版和再�
   expect(requests).toEqual([])
 })
 
-test("38. 缩放、平移后排版与原生文本位置一致，双击任一公式回编辑", async ({ page }) => {
+test("Keep math aligned and editable while panning and zooming", async ({ page }) => {
   await typeText(page, mixed)
   await page.mouse.move(540, 380)
   await page.mouse.wheel(0, 130)
@@ -2189,7 +2191,7 @@ test("38. 缩放、平移后排版与原生文本位置一致，双击任一公�
   await expect(math(page)).toHaveCount(0)
 })
 
-test("39. 原生字形就绪后断网，雷达图新建、预览、撤销和中文混排不发请求", async ({ page, context }) => {
+test("Create and edit charts with mixed text offline", async ({ page, context }) => {
   await typeText(page, "准确率时效性鲁棒性资源效率覆盖度预测能力面积是 0123456789", 280, 105)
   await page.evaluate(() => document.fonts.ready.then(() => true))
   const requests: string[] = []
@@ -2208,7 +2210,7 @@ test("39. 原生字形就绪后断网，雷达图新建、预览、撤销和中�
   expect(requests).toEqual([])
 })
 
-test("40. 手写 π 支持命令、直接输入、分式和上标，保留大写和变体，双击不改变源码", async ({ page }) => {
+test("Preserve handwritten pi and distinguish variant letters", async ({ page }) => {
   const source = "$\\pi + π + \\frac{\\pi}{2} + e^{i\\pi} + \\Pi + \\varpi$"
   await typeText(page, source, 300, 320)
   // CuteNote shares the outlines of pi and varpi. The fallback must preserve both.
@@ -2233,7 +2235,7 @@ async function expectFitted(page: Page) {
   }).toBe(true)
 }
 
-test("41. 积分按显示宽高选中，旧选框的空白不命中，单步撤销和重做保留尺寸", async ({ page }) => {
+test("Fit the selection to rendered math and delete in one step", async ({ page }) => {
   await typeText(page, integral, 480, 285)
   await expectFitted(page)
   const box = (await math(page).boundingBox())!
@@ -2276,7 +2278,7 @@ async function inkOnGreen(page: Page, clip = { x: 480, y: 285, width: 130, heigh
   }, [...shot])
 }
 
-test("跨行矩阵缩小选框后，下方不残留结束分隔符", async ({ page }) => {
+test("Hide trailing delimiters below multiline matrices", async ({ page }) => {
   const source = "$$\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix}\n\n$$"
   await typeText(page, source)
   await expect(handwritten(page)).toHaveCount(1)
@@ -2286,7 +2288,7 @@ test("跨行矩阵缩小选框后，下方不残留结束分隔符", async ({ pa
   expect((await inkOnGreen(page, clip)).ink).toBe(0)
 })
 
-test("42. 实际像素检查透明背景、置于底层、置于顶层和撤销，叠放期间零请求", async ({ page, context }) => {
+test("Check compositing pixels, stacking order and undo without requests", async ({ page, context }) => {
   await typeText(page, integral, 480, 285)
   await expectFitted(page)
   await page.evaluate(() => (window as TestWindow).__draw!.updateScene({
@@ -2308,7 +2310,7 @@ test("42. 实际像素检查透明背景、置于底层、置于顶层和撤销�
   expect(requests).toEqual([])
 })
 
-test("43. 普通文字可以叠在混排上方，移动到旧源码留白处后仍可独立编辑", async ({ page }) => {
+test("Edit ordinary text over mixed content and clear old source bounds", async ({ page }) => {
   await typeText(page, mixed, 480, 285)
   await typeText(page, "hah", 510, 470)
   await drag(page, { x: 524, y: 483 }, { x: 524, y: 298 })
@@ -2321,7 +2323,7 @@ test("43. 普通文字可以叠在混排上方，移动到旧源码留白处后�
   await expect(math(page)).toHaveCount(1)
 })
 
-test("44. 只读和锁定的导入文本不写入尺寸，解锁后调整一次并保持稳定", async ({ page }) => {
+test("Preserve geometry for read-only and locked text", async ({ page }) => {
   await typeText(page, integral)
   await expectFitted(page)
   const file = JSON.parse((await exportFile(page)).toString())
@@ -2351,7 +2353,7 @@ test("44. 只读和锁定的导入文本不写入尺寸，解锁后调整一次�
   expect(saved.elements[0]).toMatchObject({ type: "text", originalText: integral, customData: { owner: "test" } })
 })
 
-test("45. CuteNote 保留中英文及空格，sdf 三个字母各有位置，原文可编辑", async ({ page }) => {
+test("Preserve CJK, Latin and spaces with CuteNote", async ({ page }) => {
   const source = "中文 $\\text{面积 sdf}=\\pi r^2$，测试 $\\text{sdf}$"
   await typeText(page, source, 345, 269)
   await expect(math(page).locator("math mtext")).toHaveText("面积 sdf")
@@ -2367,7 +2369,7 @@ test("45. CuteNote 保留中英文及空格，sdf 三个字母各有位置，原
   await expect.poll(() => nativeSource(page)).toBe(source)
 })
 
-test("46. 实时红色波浪线指向错误命令，保留正确片段与原生编辑，改正后消失", async ({ page }) => {
+test("Locate and clear live diagnostics without breaking valid math", async ({ page }) => {
   const mark = page.locator(".xee-invalid")
   const tip = page.locator(".xee-formula-error")
   const source = "中文 $x^2$，测试 $\\frac{1+\\badcmd}{2}$"
@@ -2408,7 +2410,7 @@ test("46. 实时红色波浪线指向错误命令，保留正确片段与原生�
   await expect(mark).toHaveCount(0)
 })
 
-test("47. 扩展帮助离线搜索、预览、复制，快捷键不影响画布，原生帮助仍可打开", async ({ page, context }) => {
+test("Search, preview and copy offline without consuming native help keys", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-write", "clipboard-read"])
   await typeText(page, "普通文字")
   await page.evaluate(() => document.fonts.ready.then(() => true))
@@ -2449,7 +2451,7 @@ test("47. 扩展帮助离线搜索、预览、复制，快捷键不影响画布�
   await expect.poll(() => page.evaluate(() => (window as TestWindow).__draw!.getAppState().openDialog?.name)).toBe("help")
 })
 
-test("48. 手写公式不接收可执行标记，数学字母有别于普通字母", async ({ page }) => {
+test("Reject executable markup and distinguish math alphabets", async ({ page }) => {
   await typeText(page, "$\\text{<img src=x>}+\\sqrt{x}+\\infty$")
   await expect(handwritten(page).locator("path")).toHaveCount(15)
   await expect(handwritten(page).locator("rect")).toHaveCount(1)
@@ -2459,7 +2461,7 @@ test("48. 手写公式不接收可执行标记，数学字母有别于普通字�
   await expect(math(page).locator("svg path")).toHaveCount(3)
 })
 
-test("49. Formel 用同一基线绘制根号和横线，局部颜色与原文都保留", async ({ page }) => {
+test("Align the radical and overbar and preserve local color", async ({ page }) => {
   const input = "$\\sqrt{\\textcolor{#6741d9}{\\pi}}$"
   await typeText(page, input)
   const svg = handwritten(page)
@@ -2474,11 +2476,61 @@ test("49. Formel 用同一基线绘制根号和横线，局部颜色与原文都
   await expect.poll(() => nativeSource(page)).toBe(input)
 })
 
-test("50. 禁用 WebAssembly 的页面也能显示和编辑公式", async ({ page }) => {
+test("Render and edit math without WebAssembly", async ({ page }) => {
   await page.evaluate(() => Object.defineProperty(window, "WebAssembly", { value: undefined }))
   await typeText(page, integral)
   await expect(math(page).locator("math mfrac")).toHaveCount(1)
   await expect(handwritten(page)).toHaveCount(0)
   await page.mouse.dblclick(525, 396)
   await expect.poll(() => nativeSource(page)).toBe(integral)
+})
+
+test("Language changes preserve the chart, edits and undo history", async ({ page }) => {
+  const initial = await insert(page)
+  await dragVertex(page, 1, 61)
+  await checkVertex(page, 1, 61)
+  const before = await allRecords(page)
+  const language = page.locator(".demo-language")
+  for (const code of ["en", "zh-TW", "ja-JP"] as const) {
+    const m = locales[code]
+    await language.selectOption(code)
+    await expect(page.locator("html")).toHaveAttribute("lang", code)
+    await expect(button(page, m.tools)).toBeVisible()
+    await expect(page.getByRole("form", { name: m.editRadar })).toBeVisible()
+    await expect(page.getByLabel(m.batch, { exact: true })).toHaveValue(/61/)
+    await expect(button(page, m.add)).toBeVisible()
+    expect((await scene(page)).id).toBe(initial.id)
+    expect(await allRecords(page)).toEqual(before)
+    await button(page, m.help).click()
+    const dialog = page.getByRole("dialog", { name: m.help })
+    await dialog.getByRole("searchbox").fill(m.integral)
+    await expect(dialog.locator(".xee-equation").first()).toBeVisible()
+    await button(page, m.closeHelp).click()
+  }
+  await handle(page, 0).click()
+  await page.keyboard.press("Control+z")
+  await checkVertex(page, 1, 80)
+  await page.reload()
+  await expect(button(page, locales["ja-JP"].tools)).toBeVisible()
+})
+
+test("Localized suggestions, validation and new chart data follow the canvas language", async ({ page }) => {
+  for (const code of ["en", "zh-TW", "ja-JP", "zh-CN"] as const) {
+    const m = locales[code]
+    await page.locator(".demo-language").selectOption(code)
+    await button(page, m.tools).click()
+    await button(page, m.radar).click()
+    const input = page.getByLabel(m.batch, { exact: true })
+    await expect(input).toHaveValue(new RegExp("^" + m.accuracy + " 90"))
+    await input.fill("A 200")
+    await expect(page.getByRole("alert")).toContainText(m.integer)
+    await input.press("Escape")
+    await input.focus()
+    await input.press("Control+Home")
+    await page.keyboard.insertText("\\fr")
+    await expect(page.getByRole("listbox", { name: m.complete }).getByRole("option", { selected: true })).toHaveAccessibleName("\\frac " + m.fraction)
+    await input.press("Escape")
+    await input.press("Escape")
+    await page.mouse.click(310, 730)
+  }
 })

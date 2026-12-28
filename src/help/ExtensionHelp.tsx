@@ -1,6 +1,7 @@
+import { useMessages } from "../i18n"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { layoutText, TextParts } from "../text"
-import { symbols, topics } from "./commands"
+import { symbols, helpTopics } from "./commands"
 
 function Book() {
   return <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -17,22 +18,27 @@ const Preview = memo(function Preview({ source }: { source: string }) {
   </span>
 })
 
-const entries = topics.flatMap((topic, section) =>
-  topic.entries.map(([name, source]) => ({ name, source, section })))
-const symbolEntries = symbols.map(name => ({ name: "符号", source: "$\\" + name + "$", section: topics.length }))
-const all = [...entries, ...symbolEntries]
-const sections = [...topics.map(t => t.title), "符号表"]
-
 export function ExtensionHelp({ theme }: { theme: string }) {
+  const m = useMessages()
   const [open, setOpen] = useState(false)
   return <div className="xee-layer xee-help" data-theme={theme} translate="no">
-    <button type="button" title="扩展帮助" aria-label="扩展帮助" className="xee-help-trigger"
+    <button type="button" title={m.help} aria-label={m.help} className="xee-help-trigger"
       aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Book /></button>
     {open && <HelpDialog close={() => setOpen(false)} />}
   </div>
 }
 
 function HelpDialog({ close }: { close(): void }) {
+  const m = useMessages()
+  const { topics, all, sections } = useMemo(() => {
+    const topics = helpTopics(m)
+    const entries = topics.flatMap((topic, section) =>
+      topic.entries.map(([name, source]) => ({ name, source, section })))
+    const symbolEntries = symbols.map(name => ({ name: m.symbol, source: "$\\" + name + "$", section: topics.length }))
+    const all = [...entries, ...symbolEntries]
+    const sections = [...topics.map(t => t.title), m.symbols]
+    return { topics, all, sections }
+  }, [m])
   const dialog = useRef<HTMLDialogElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [section, select] = useState(0)
@@ -65,7 +71,7 @@ function HelpDialog({ close }: { close(): void }) {
   async function copy(source: string, button: HTMLButtonElement) {
     try {
       await navigator.clipboard.writeText(source)
-      setNotice("已复制")
+      setNotice(m.copied)
     } catch {
       // On plain HTTP the clipboard API can be unavailable. Select the
       // literal example in the dialog so the user can use native copy.
@@ -75,10 +81,10 @@ function HelpDialog({ close }: { close(): void }) {
       const selection = window.getSelection()
       selection?.removeAllRanges()
       selection?.addRange(range)
-      setNotice("自动复制失败，已选中原文")
+      setNotice(m.failed)
     }
   }
-  return <dialog ref={dialog} aria-label="扩展帮助" className="xee-help-dialog notranslate"
+  return <dialog ref={dialog} aria-label={m.help} className="xee-help-dialog notranslate"
     onKeyDown={e => {
       e.stopPropagation()
       if (e.key === "Escape" && !e.nativeEvent.isComposing) {
@@ -89,23 +95,23 @@ function HelpDialog({ close }: { close(): void }) {
     onCancel={close} onClick={e => { if (e.target === e.currentTarget) close() }}>
     <div className="xee-guide">
       <header>
-        <Book /><strong>扩展帮助</strong><span>文字与公式</span>
-        <button type="button" aria-label="关闭扩展帮助" onClick={close}>×</button>
+        <Book /><strong>{m.help}</strong>
+        <button type="button" aria-label={m.closeHelp} onClick={close}>×</button>
       </header>
       <div className="xee-guide-content">
-        <nav aria-label="文字与公式章节">{sections.map((name, i) =>
+        <nav aria-label={m.sections}>{sections.map((name, i) =>
           <button key={name} type="button" aria-pressed={!query && section === i}
             onClick={() => { select(i); setSearch("") }}>{name}</button>)}</nav>
         <div className="xee-guide-page">
-          <input type="search" aria-label="搜索数学命令" placeholder="搜索命令或中文名称"
+          <input type="search" aria-label={m.search} placeholder={m.query}
             value={search} onChange={e => setSearch(e.target.value)} />
           <div ref={list} className="xee-guide-list">
             {!query && topic && "intro" in topic && <p>{topic.intro}</p>}
-            {!matches.length && <p>未找到示例</p>}
+            {!matches.length && <p>{m.noResults}</p>}
             {matches.slice(0, limit).map(({ name, source }) =>
               <button className="xee-guide-row" type="button" key={name + source}
-                aria-label={"复制 " + source} onClick={e => copy(source, e.currentTarget)}>
-                <span>{name !== "符号" && <small>{name}</small>}<code>{source}</code></span>
+                aria-label={m.copy + " " + source} onClick={e => copy(source, e.currentTarget)}>
+                <span>{name !== m.symbol && <small>{name}</small>}<code>{source}</code></span>
                 <Preview source={source} />
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
@@ -113,7 +119,7 @@ function HelpDialog({ close }: { close(): void }) {
                 </svg>
               </button>)}
             {matches.length > limit && <button className="xee-guide-more" type="button"
-              onClick={() => setLimit(limit + 48)}>显示更多</button>}
+              onClick={() => setLimit(limit + 48)}>{m.more}</button>}
           </div>
           <div role="status">{notice}</div>
         </div>

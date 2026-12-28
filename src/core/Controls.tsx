@@ -1,15 +1,25 @@
-import { Button, DefaultSidebar, MainMenu, Sidebar } from "@excalidraw/excalidraw"
+import { locales, localeFor, type Locale } from "../i18n"
+import { Button, DefaultSidebar, MainMenu, Sidebar, useI18n } from "@excalidraw/excalidraw"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { Extension } from "./extensions"
 import type { Session } from "./session"
 import { ExtensionHelp } from "../help/ExtensionHelp"
 
 // The public slot supplies the editor's theme and typography to the menu.
-export function Toolbar({ session, sidebar }: { session: Session; sidebar: boolean }) {
+export function Toolbar({ session, sidebar, onLocale }: {
+  session: Session; sidebar: boolean; onLocale(locale: Locale): void
+}) {
+  // This slot is inside Excalidraw's store. Its sibling overlays are not.
+  const locale = localeFor(useI18n().langCode)
+  useLayoutEffect(() => onLocale(locale), [locale, onLocale])
   return <>
     <div className="xee-focus" ref={session.toolbar} tabIndex={-1} />
     {!sidebar && <FloatingTools session={session} />}
   </>
+}
+
+function useCanvasMessages() {
+  return locales[localeFor(useI18n().langCode)]
 }
 
 function ToolsIcon() {
@@ -27,13 +37,14 @@ function ToolList({ registry, session, close }: {
   session: Session | null
   close(): void
 }) {
+  const m = useCanvasMessages()
   return <div className="xee-choices">
     {registry.map(item => <MainMenu.Item key={item.title} icon={item.icon} disabled={!session} onSelect={() => {
       if (!session) return
       close()
-      session.insert(item)
+      session.insert(item, m)
     }}>
-      {item.title}
+      {m[item.title]}
     </MainMenu.Item>)}
   </div>
 }
@@ -43,15 +54,16 @@ export function ExtensionSidebar({ session, registry, readOnly }: {
   registry: readonly Extension[]
   readOnly: boolean
 }) {
+  const m = useCanvasMessages()
   const height = useSyncExternalStore(session?.subscribe ?? (() => () => {}),
     () => session?.api.getAppState().height, () => undefined)
   // Use the existing sidebar's public slot for both the tab and its content.
   // A second DefaultSidebar can remain mounted after a desktop/mobile switch.
   return <>
-    <DefaultSidebar.Trigger tab="extensions" title="增强工具" icon={<ToolsIcon />}
-      style={readOnly ? { display: "none" } : undefined}>增强工具</DefaultSidebar.Trigger>
+    <DefaultSidebar.Trigger tab="extensions" title={m.tools} icon={<ToolsIcon />}
+      style={readOnly ? { display: "none" } : undefined}>{m.tools}</DefaultSidebar.Trigger>
     <DefaultSidebar.TabTriggers>
-      <Sidebar.TabTrigger tab="extensions" title="扩展组件" aria-label="增强工具"
+      <Sidebar.TabTrigger tab="extensions" title={m.extensions} aria-label={m.tools}
         style={readOnly ? { display: "none" } : undefined}>
         <ToolsIcon />
       </Sidebar.TabTrigger>
@@ -64,6 +76,7 @@ export function ExtensionSidebar({ session, registry, readOnly }: {
 }
 
 function FloatingTools({ session }: { session: Session }) {
+  const m = useCanvasMessages()
   const blocked = useSyncExternalStore(session.subscribe, () => {
     const state = session.api.getAppState()
     return !!state.openDialog || state.viewModeEnabled
@@ -96,7 +109,7 @@ function FloatingTools({ session }: { session: Session }) {
   if (blocked) return null
   return <div className="xee-strip">
     <div className="xee-tools" ref={menu}>
-      <Button type="button" className="xee-action" aria-label="增强工具" title="增强工具"
+      <Button type="button" className="xee-action" aria-label={m.tools} title={m.tools}
         aria-expanded={expanded} onSelect={() => expand(!expanded)}>
         <ToolsIcon />
       </Button>

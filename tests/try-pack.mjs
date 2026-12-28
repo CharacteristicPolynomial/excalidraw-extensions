@@ -54,7 +54,7 @@ export async function buildConsumer({ test = false } = {}) {
   write("app.tsx", `
 import { StrictMode, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Excalidraw, convertToExcalidrawElements } from "@excalidraw/excalidraw"
+import { Excalidraw, languages, convertToExcalidrawElements } from "@excalidraw/excalidraw"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import "@excalidraw/excalidraw/index.css"
 import { useExcalidrawExtensions } from "excalidraw-extensions"
@@ -78,7 +78,7 @@ function App() {
   const sidebar = params.get("floating") === "0"
   const ext = useExcalidrawExtensions({ api, readOnly: false, sidebar })
   return <div style={{ position: "relative", ${layout} }}>
-    <Excalidraw initialData={sample} langCode="zh-CN" excalidrawAPI={setApi} renderTopRightUI={${toolbar}}>
+    <Excalidraw initialData={sample} langCode={params.get("lang") ?? ${test ? '"zh-CN"' : 'languages.find(l => l.code === navigator.language)?.code ?? "en"'}} excalidrawAPI={setApi} renderTopRightUI={${toolbar}}>
       {ext.sidebar}
     </Excalidraw>
     {ext.overlay}

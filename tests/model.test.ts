@@ -1,5 +1,7 @@
+import zhCN from "../src/i18n/locales/zh-CN"
 import { describe, expect, it } from "vitest"
-import { axisEnd, dataColor, DEFAULT_CONFIG, formatDimensions, isRadarConfig, parseDimensions, projectValue } from "../src/radar/model"
+import { axisEnd, dataColor, defaultConfig, formatDimensions, isRadarConfig, parseDimensions, projectValue } from "../src/radar/model"
+const DEFAULT_CONFIG = defaultConfig(zhCN)
 
 it("pairs native swatches and custom light colors with legible data ink", () => {
   const ink = (fillColor: string) => dataColor({ ...DEFAULT_CONFIG, fillColor })
@@ -50,7 +52,7 @@ describe("plain text dimensions", () => {
       expect(parseDimensions("甲 10\n\n乙 20\n" + line + "\n丙 30")).toEqual({ line: 4, error: expect.any(String) })
     }
     expect(parseDimensions("甲 1\n乙 2")).toHaveProperty("error")
-    expect(parseDimensions("甲 1\n".repeat(13))).toEqual({ line: 13, error: "最多 12 个维度" })
+    expect(parseDimensions("甲 1\n".repeat(13))).toEqual({ line: 13, error: "tooMany" })
   })
 })
 

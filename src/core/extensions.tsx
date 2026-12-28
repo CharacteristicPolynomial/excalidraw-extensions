@@ -1,3 +1,4 @@
+import type { Messages } from "../i18n/locales/en"
 import type { ComponentType, ReactElement, ReactNode } from "react"
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types"
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
@@ -25,9 +26,9 @@ export type EditContext = {
 }
 
 export type Extension = {
-  title: string
+  title: keyof Messages
   icon: ReactElement
-  create: (center: { x: number; y: number }, state: AppState, groupId: string) => Elements
+  create: (center: { x: number; y: number }, state: AppState, groupId: string, messages: Messages) => Elements
   pick?: (scene: Elements, point: { x: number; y: number }) => Group | null
   match: (scene: Elements, groupId: string, fontChange: boolean, cornersChanged: boolean) => (Group & {
     render: (context: EditContext) => ReactNode

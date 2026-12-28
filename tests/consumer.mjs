@@ -27,8 +27,8 @@ for (const f of files) {
   const release = "https://" + repo + "/releases/tag/v" + pkg.version
   const offline = "https://" + repo + "/releases/download/v" + pkg.version + "/" + pkg.name + "-playground-" + pkg.version + ".zip"
   const checked = f.name === "index.js" ? contents.replace('"' + repo + '"', '""')
-    : f.name === "README.md" ? contents.replace("](" + offline + ")", "]()")
-    : f.name === "guide.md" ? contents.replace("](" + release + ")", "]()") : contents
+    : ["README.md", "README.zh-CN.md"].includes(f.name) ? contents.replace("](" + offline + ")", "]()")
+    : ["guide.md", "guide.zh-CN.md"].includes(f.name) ? contents.replace("](" + release + ")", "]()") : contents
   assert.doesNotMatch(checked, /[a-z]:[\\/]Users[\\/]|\/home\/|\/Users\/|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|github\.com\/|npm_[\w]{20,}|gh[pousr]_[\w]{20,}|_authToken|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i)
   if (/\.(js|css)$/.test(f.name)) {
     assert.doesNotMatch(contents, /\b(fetch|import|sendBeacon|WebSocket|EventSource|XMLHttpRequest|Worker|importScripts)\s*\(|document\.fonts\??\.load\s*\(|@import\s|url\(\s*["']?https?:/i)
@@ -113,7 +113,7 @@ async function exercise(origin, secure) {
   await value.waitFor()
   assert.equal(await panel.getByRole("button", { name: /批量编辑/ }).count(), 0)
   assert.equal(await value.getAttribute("rows"), "12")
-  assert.equal(await value.getAttribute("placeholder"), "每行一项，名称和数值用空格分隔")
+  assert.equal(await value.getAttribute("placeholder"), "A 90\nB 80\nC 70")
   assert.equal(await panel.getByRole("combobox").count(), 1)
   assert.equal(await panel.locator('input[type="color"]').count(), 0)
   assert.equal(await panel.getByText(/颜色|填充/).count(), 0)
@@ -198,6 +198,15 @@ try {
   await exercise("http://127.0.0.1:5177", true)
   await exercise("http://radar.test", false)
   await exercise("https://radar.test", true)
+  const fallback = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await serveAssets(fallback, "http://127.0.0.1:5177")
+  await fallback.goto("http://127.0.0.1:5177/?lang=fr-FR")
+  await fallback.getByTitle("Extension tools", { exact: true }).click()
+  await fallback.getByRole("button", { name: "Radar chart", exact: true }).click()
+  await fallback.getByRole("form", { name: "Edit radar chart" }).waitFor()
+  assert.equal(await fallback.locator("html").getAttribute("lang"), "fr-FR")
+  await fallback.close()
+  console.log("Verified English extension fallback with a French host")
   const pair = await browser.newPage({ viewport: { width: 1700, height: 900 } })
   await serveAssets(pair, "http://127.0.0.1:5177")
   await pair.goto("http://127.0.0.1:5177/?pair=1")

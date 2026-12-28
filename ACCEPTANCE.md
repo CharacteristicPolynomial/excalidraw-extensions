@@ -1,3 +1,23 @@
+# v0.1.6 verification
+
+Windows, Edge, Node.js 22.23.2, npm 10.9.8, React and React DOM 18.3.1, Excalidraw 0.18.1.
+
+- A clean install from the staged sources passed type checking, 33 unit tests and the library, web and offline builds. Vite reported large chunks in the web build.
+- All 64 browser tests passed, including live language changes, undo history and localized validation.
+- A cold offline launch from the extracted ZIP exercised four UI languages, completion, math, chart editing, saving, reloading, help, import and export. No external requests or WebSocket connections were observed in that workflow.
+- An isolated React project installed the release tarball. All 24 files passed package checks. The app passed local, simulated HTTP and HTTPS checks, English fallback under a French host, two-canvas completion and cold-start math rendering.
+- Both READMEs rendered at 964 and 390 pixels with all seven images and working local targets.
+
+## SHA-256
+
+```text
+ff4612f98c199ac176c86ca711a7b6ba0d95e2b1a4d010c0172b5be2a10ceded  excalidraw-extensions-0.1.6.tgz
+7b99a7084d9136f86e8e1b24e95d8319b8ca7792996c64a35811a4a8bb2f28bf  excalidraw-extensions-playground-0.1.6.zip
+785795507b576924de75abfcc930b2b66fd65bdff96a64b578fcd1a50bb778d1  formulas.excalidraw
+6777d05af1b00b75ed7dfbb9c2a27679695150e4e0e03e882d7f842f29fec57c  metrics.excalidraw
+a7a176ae04a42c7cf120b99150f4c1535ad37b3a7adfde7ed8c9f77051ecc0fe  radar.excalidraw
+```
+
 # v0.1.5 验收记录
 
 在 Windows 和 Edge 上验证，使用 Node.js 22.23.2、npm 10.9.8、React / ReactDOM 18.3.1 和 Excalidraw 0.18.1。

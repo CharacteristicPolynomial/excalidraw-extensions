@@ -6,7 +6,7 @@ import { chromium } from "@playwright/test"
 const url = pathToFileURL(resolve("offline-dist/index.html")).href
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL ?? "msedge" })
 try {
-  const context = await browser.newContext({ offline: true, viewport: { width: 1440, height: 900 } })
+  const context = await browser.newContext({ offline: true, locale: "zh-CN", viewport: { width: 1440, height: 900 } })
   const page = await context.newPage()
   page.setDefaultTimeout(12000)
   const errors = []
@@ -24,6 +24,13 @@ try {
   try {
     await page.goto(url)
     await button("增强工具").waitFor()
+    const picker = page.locator(".demo-language")
+    for (const [locale, title] of [["en", "Extension tools"], ["ja-JP", "拡張ツール"],
+      ["zh-TW", "擴充工具"], ["zh-CN", "增强工具"]]) {
+      await picker.selectOption(locale)
+      await button(title).waitFor()
+      assert.equal(await page.locator("html").getAttribute("lang"), locale)
+    }
     await page.mouse.click(320, 760)
     await page.keyboard.press("t")
     await page.mouse.click(390, 238)
@@ -62,7 +69,7 @@ try {
     assert.equal(await (await download).failure(), null)
     assert.deepEqual(requests, [])
     assert.deepEqual(errors, [])
-    console.log("Offline file passed: cold launch, completion, math, radar, local save, reload, help, import/export. No external resources.")
+    console.log("Offline file passed: four UI languages, cold launch, completion, math, radar, local save, reload, help, import/export. No external resources.")
   } catch (error) {
     console.error({ requests: requests.slice(0, 8), errors: errors.slice(0, 8) })
     throw error

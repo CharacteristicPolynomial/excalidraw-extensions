@@ -1,8 +1,10 @@
+import zhCN from "../src/i18n/locales/zh-CN"
 import { readFileSync } from "node:fs"
 import { describe, expect, it, vi } from "vitest"
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types"
 import { pickRadar, recognizeRadar, updateRadar } from "../src/radar/elements"
-import { DEFAULT_CONFIG } from "../src/radar/model"
+import { defaultConfig } from "../src/radar/model"
+const DEFAULT_CONFIG = defaultConfig(zhCN)
 
 // Both fixtures were serialized by 0.18.1. Pass through line geometry and
 // patches here to test the diff independently of native rendering in Playwright.

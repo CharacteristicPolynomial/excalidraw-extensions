@@ -1,6 +1,6 @@
 {
   "name": "excalidraw-extensions",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Handwritten math, inline text styles, command completion and editable radar charts for Excalidraw",
   "type": "module",
   "files": [
@@ -11,7 +11,15 @@
     "dist/CuteNote-OFL.txt",
     "dist/Formel-LICENSE.txt",
     "dist/Formel-THIRD_PARTY.md",
+    "README.zh-CN.md",
     "docs/guide.md",
+    "docs/guide.zh-CN.md",
+    "docs/completion-en.png",
+    "docs/radar-en.png",
+    "docs/ui-en.png",
+    "docs/ui-zh-CN.png",
+    "docs/ui-zh-TW.png",
+    "docs/ui-ja-JP.png",
     "docs/completion.png",
     "docs/metrics.png",
     "docs/radar-editor.png",

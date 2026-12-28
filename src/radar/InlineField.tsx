@@ -1,3 +1,4 @@
+import { useMessages, format } from "../i18n"
 import { useLayoutEffect, useRef, useState } from "react"
 import { FONT_FAMILY } from "@excalidraw/excalidraw"
 import type { AppState } from "@excalidraw/excalidraw/types"
@@ -13,6 +14,7 @@ export function InlineField({ element, state, field, onFinish, onPreview }: {
   onFinish(value: string | null, advance: boolean): void
   onPreview(value: string | null): void
 }) {
+  const m = useMessages()
   const input = useRef<HTMLInputElement>(null)
   const done = useRef(false)
   const numeric = field.role === "value"
@@ -46,7 +48,7 @@ export function InlineField({ element, state, field, onFinish, onPreview }: {
   const available = Math.max(42, room)
   return <input ref={input} className="xee-inline" data-xee-complete={numeric ? undefined : "label"}
     type="text" autoComplete="off" spellCheck={false}
-    aria-label={`原位修改${numeric ? "数值" : "名称"} ${field.index + 1}`}
+    aria-label={format(numeric ? m.editValue : m.editLabel, field.index + 1)}
     aria-invalid={!valid} inputMode={numeric ? "numeric" : "text"}
     maxLength={numeric ? 3 : 40} value={value}
     style={{

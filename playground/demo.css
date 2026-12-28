@@ -74,7 +74,17 @@
   font: 13px "Segoe UI", "Microsoft YaHei", sans-serif;
 }
 
-@media (max-width: 970px) {
+.demo-language {
+  border: 0;
+  border-radius: 6px;
+  background: #f1f0f6;
+  color: #34343c;
+  font: 13px system-ui, sans-serif;
+  padding: 5px 4px;
+  height: 30px;
+  max-width: 104px;
+}
+@media (max-width: 1200px) {
   .demo-tools button { width: 34px; padding: 0; }
   .demo-tools span { display: none; }
 }
@@ -86,4 +96,11 @@
 @media (min-width: 520px) and (max-width: 950px) and (max-height: 690px) {
   .demo-tools { top: 68px; left: 14px; bottom: auto; transform: none; }
   .demo-notice:not(:empty) { top: calc(100% + 8px); bottom: auto; left: 0; transform: none; }
+}
+
+@media (max-width: 360px) {
+  .demo-tools { gap: 0; }
+  .demo-tools button { width: 28px; }
+  .demo-tools i { margin: 0 2px; }
+  .demo-language { max-width: 82px; }
 }

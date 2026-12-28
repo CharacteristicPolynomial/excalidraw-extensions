@@ -1,3 +1,4 @@
+import { useMessages, format } from "../i18n"
 import { useLayoutEffect, useState } from "react"
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import type { EditContext } from "../core/extensions"
@@ -14,6 +15,7 @@ export function GraphTools({ api, chart, state, panel, edit, remove }: {
   edit(field: Field): void
   remove(index: number): void
 }) {
+  const m = useMessages()
   const count = chart.config.dims.length
   const [hover, setHover] = useState<string | null>(null)
   const ends = chart.config.dims.map((_, i) => screen(axisEnd(chart.center, chart.radius, i, count), state))
@@ -89,7 +91,7 @@ export function GraphTools({ api, chart, state, panel, edit, remove }: {
       width: target.width * state.zoom.value,
     }} />}
     {count > 3 && active !== null && pair && <button type="button" className="xee-remove-axis"
-      aria-label={"删除「" + chart.config.dims[active].name + "」维度"} title="删除此维度"
+      aria-label={format(m.removeNamed, chart.config.dims[active].name)}
       style={{ left: pair.x, top: pair.y }} data-testid="radar-remove-axis"
       onPointerDown={e => e.stopPropagation()}
       onClick={() => { setActive(null); setHover(null); remove(active) }}>

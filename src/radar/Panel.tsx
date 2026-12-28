@@ -1,3 +1,4 @@
+import { useMessages, format } from "../i18n"
 import { useId, useLayoutEffect, useRef, useState } from "react"
 import { formatDimensions, MAX_DIMENSIONS, parseDimensions, type RadarConfig } from "./model"
 import type { AppState } from "@excalidraw/excalidraw/types"
@@ -19,6 +20,7 @@ type Props = {
 }
 
 export function Panel({ state, chart, anchor, draft, change, revision, preview, insert, close }: Props) {
+  const m = useMessages()
   const { form, style, surface, grip } = usePanelPosition(chart, state, anchor)
   const input = useRef<HTMLTextAreaElement>(null)
   const [edit, setEdit] = useState<{ text: string; parsed: ReturnType<typeof parseDimensions> } | null>(null)
@@ -50,7 +52,7 @@ export function Panel({ state, chart, anchor, draft, change, revision, preview, 
     sync()
     panel.addEventListener("scroll", sync, true)
     return () => panel.removeEventListener("scroll", sync, true)
-  }, [error, form, side, style.height, style.width])
+  }, [error, form, side, style.height, style.width, m])
   useLayoutEffect(() => { setEdit(null) }, [revision])
   useLayoutEffect(() => {
     // A host toolbar may prevent the normal focus change on mouse down.
@@ -72,28 +74,28 @@ export function Panel({ state, chart, anchor, draft, change, revision, preview, 
     else preview(null)
   }
   return <form ref={form} className="xee-panel" style={style}
-    aria-label="编辑雷达图"
+    aria-label={m.editRadar}
     {...surface} onWheel={e => e.stopPropagation()}
     onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()}
     onCut={e => e.stopPropagation()} onCopy={e => e.stopPropagation()} onPaste={e => e.stopPropagation()}
     onSubmit={e => e.preventDefault()}>
     <div className="xee-fields">
       <div className="xee-options">
-        <button type="button" className="xee-close" aria-label="关闭面板" onClick={close}>
+        <button type="button" className="xee-close" aria-label={m.close} onClick={close}>
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
             <path d="m4 4 8 8M4 12l8-8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
         </button>
         <div className="xee-row">
-          <button type="button" className="xee-grip" aria-label="移动面板" {...grip}>
-            网格层数
+          <button type="button" className="xee-grip" aria-label={m.move} {...grip}>
+            {m.levels}
           </button>
-          <select aria-label="网格层数" value={draft.levels} onChange={e => patch({ levels: Number(e.target.value) })}>
+          <select aria-label={m.levels} value={draft.levels} onChange={e => patch({ levels: Number(e.target.value) })}>
             {Array.from({ length: 8 }, (_, i) => <option key={i}>{i + 1}</option>)}
           </select>
         </div>
         <div className="xee-row">
-          <label htmlFor={valuesId}>显示数值</label>
+          <label htmlFor={valuesId}>{m.show}</label>
           <input id={valuesId} type="checkbox" checked={draft.showValues}
             onChange={e => patch({ showValues: e.target.checked })} />
         </div>
@@ -103,14 +105,14 @@ export function Panel({ state, chart, anchor, draft, change, revision, preview, 
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M3 8h10M8 3v10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          添加维度
+          {m.add}
         </button>
       </div>
       <div className="xee-batch">
-        <textarea ref={input} data-xee-complete="batch" aria-label="维度文本" aria-invalid={!!error}
+        <textarea ref={input} data-xee-complete="batch" aria-label={m.batch} aria-invalid={!!error}
           aria-describedby={error ? errorId : undefined} rows={MAX_DIMENSIONS}
           autoComplete="off" spellCheck={false} wrap="off" value={edit?.text ?? formatDimensions(draft.dims)}
-          placeholder="每行一项，名称和数值用空格分隔"
+          placeholder={"A 90\nB 80\nC 70"}
           onChange={e => {
             const text = e.currentTarget.value
             const parsed = parseDimensions(text)
@@ -131,7 +133,7 @@ export function Panel({ state, chart, anchor, draft, change, revision, preview, 
       </div>
     </div>
     {error && <div ref={bubble} id={errorId} className="xee-error" data-side={side} role="alert">
-      {error.line && <strong>第 {error.line} 行</strong>}{error.error}
+      {error.line && <strong>{format(m.line, error.line)}</strong>}{format(m[error.error], MAX_DIMENSIONS)}
     </div>}
   </form>
 }
