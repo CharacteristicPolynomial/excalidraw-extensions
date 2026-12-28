@@ -2,10 +2,10 @@ import { CaptureUpdateAction } from "@excalidraw/excalidraw"
 import type { AppState, ExcalidrawImperativeAPI, PointerDownState } from "@excalidraw/excalidraw/types"
 import type { Elements, Extension, Group } from "./extensions"
 
-export function selectionBlocked(state: AppState) {
+export function selectionBlocked(state: AppState, followMove = false) {
   return !!(state.viewModeEnabled || state.activeTool.type !== "selection" ||
     state.editingGroupId || state.editingTextElement || state.editingLinearElement ||
-    state.isRotating || state.isResizing || state.selectedElementsAreBeingDragged ||
+    state.isRotating || state.isResizing || (!followMove && state.selectedElementsAreBeingDragged) ||
     state.openDialog || (state.selectionElement && (state.selectionElement.width || state.selectionElement.height)))
 }
 
@@ -75,7 +75,7 @@ export function connectPicking(api: ExcalidrawImperativeAPI, registry: readonly 
     tap = null
     if (!last || !activeGroup() || event.target !== last.target || event.button !== 0 ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
-        Math.hypot(event.clientX - last.clientX, event.clientY - last.clientY) > 1) return
+        Math.abs(event.clientX - last.clientX) > 1 || Math.abs(event.clientY - last.clientY) > 1) return
     event.preventDefault()
     event.stopPropagation()
   }

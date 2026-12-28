@@ -13,6 +13,9 @@ assert.deepEqual(files.map(f => join(f.parentPath, f.name).slice(installed.lengt
 for (const f of files) {
   const contents = readFileSync(join(f.parentPath, f.name), "utf8")
   assert.doesNotMatch(contents, /[a-z]:[\\/]Users[\\/]|\/home\/|\/Users\/|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|github\.com\/|npm_[\w]{20,}|gh[pousr]_[\w]{20,}|_authToken|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i)
+  if (/\.(js|css)$/.test(f.name)) {
+    assert.doesNotMatch(contents, /\b(fetch|import|sendBeacon|WebSocket|EventSource|XMLHttpRequest|Worker|importScripts)\s*\(|document\.fonts\??\.load\s*\(|@import\s|url\(\s*["']?https?:/i)
+  }
 }
 console.log("Verified package contents and privacy checks", files.length, "files")
 // Fulfill requests from the compiled consumer, without opening a LAN listener
@@ -25,16 +28,24 @@ const assets = new Map(readdirSync(output, { recursive: true, withFileTypes: tru
     return ["/" + path.slice(output.length + 1).replaceAll("\\", "/"), path]
   }))
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL ?? "msedge" })
-async function exercise(origin, secure) {
-  const page = await browser.newPage({ viewport: { width: 1540, height: 940 } })
-  page.setDefaultTimeout(20000)
-  const errors = []
-  page.on("pageerror", error => errors.push(error.message))
-  await page.route("**/*", route => {
+function serveAssets(page, origin) {
+  return page.route("**/*", route => {
     const url = new URL(route.request().url())
     const path = assets.get(url.pathname === "/" ? "/index.html" : url.pathname)
     return url.origin === origin && path ? route.fulfill({ path }) : route.abort()
   })
+}
+async function exercise(origin, secure) {
+  const page = await browser.newPage({ viewport: { width: 1540, height: 940 } })
+  page.setDefaultTimeout(20000)
+  const errors = []
+  const external = []
+  page.on("request", request => {
+    const url = new URL(request.url())
+    if (/^https?:$/.test(url.protocol) && url.origin !== origin) external.push(url.href)
+  })
+  page.on("pageerror", error => errors.push(error.message))
+  await serveAssets(page, origin)
   await page.goto(origin)
   assert.equal(await page.title(), title)
   assert.equal(await page.evaluate(() => window.isSecureContext), secure)
@@ -124,14 +135,71 @@ async function exercise(origin, secure) {
   await sidebar.getByRole("textbox").fill("时效性")
   await sidebar.getByText(/1\s*\/\s*1/).waitFor()
   await sidebar.getByText("时效性", { exact: true }).first().waitFor()
+  await page.mouse.click(365, 330)
+  await page.keyboard.press("Escape")
+  await sidebar.waitFor({ state: "hidden" })
+  await page.mouse.click(365, 330)
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const offlineRequests = []
+  page.on("request", request => offlineRequests.push(request.url()))
+  await page.context().setOffline(true)
+  await page.keyboard.press("t")
+  await page.mouse.click(365, 330)
+  const editor = page.getByRole("textbox")
+  await editor.waitFor()
+  await page.keyboard.insertText("Area $\\pi r^2$")
+  assert.equal(await editor.inputValue(), "Area $\\pi r^2$")
+  await page.mouse.click(365, 480)
+  await editor.waitFor({ state: "hidden" })
+  const math = page.locator(".xee-math")
+  await math.locator("svg").waitFor()
+  await math.locator('path[data-c="1D70B"][stroke-linecap="round"]').waitFor()
+  const posMath = await math.boundingBox()
+  assert.ok(Math.abs(posMath.x - 365) < 10 && Math.abs(posMath.y - 330) < 10)
+  await page.mouse.dblclick(390, 340)
+  await math.waitFor({ state: "hidden" })
+  await editor.waitFor()
+  assert.equal(await editor.inputValue(), "Area $\\pi r^2$")
+  await page.keyboard.press("Control+a")
+  await page.keyboard.insertText("Result $x^2+1$")
+  await page.mouse.click(365, 480)
+  await math.getByText(/Result/).waitFor()
+  await page.keyboard.press("Control+z")
+  await math.getByText(/Area/).waitFor()
+  assert.deepEqual(offlineRequests, [])
+  assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
   await page.close()
-  console.log("Tarball verified", origin, "ESM, types, CSS, host toolbar, sidebar, library, search, six handles, offset drag, undo and persisted multiline edit")
+  console.log("Tarball verified", origin, "ESM, types, CSS, host toolbar, sidebar, library, search, radar, formula, offset drag, undo and persisted multiline edit")
 }
 try {
   await exercise("http://127.0.0.1:5177", true)
   await exercise("http://radar.test", false)
   await exercise("https://radar.test", true)
+  // The sample is converted before Excalifont is ready on a cold page.
+  const sample = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await serveAssets(sample, "http://127.0.0.1:5177")
+  await sample.goto("http://127.0.0.1:5177/?math=1")
+  await sample.locator(".xee-math svg").nth(3).waitFor()
+  await sample.evaluate(() => document.fonts.ready.then(() => true))
+  const first = sample.locator(".xee-math").first()
+  await sample.waitForFunction(() => {
+    const formulas = Array.from(document.querySelectorAll(".xee-math"))
+    return formulas.length === 3 && formulas.every(box => {
+      const ink = box.firstElementChild.getBoundingClientRect()
+      const bounds = box.getBoundingClientRect()
+      return Math.abs(ink.width - bounds.width) < 1 && Math.abs(ink.height - bounds.height) < 1
+    })
+  })
+  const box = await first.boundingBox()
+  const ink = await first.evaluate(el => parseFloat(getComputedStyle(el, "::before").width))
+  await sample.mouse.dblclick(box.x + 45, box.y + 15)
+  const field = sample.getByRole("textbox")
+  assert.equal(await field.inputValue(), "面积是 $\\pi r^2$，直径是 $2r$")
+  assert.ok((await field.boundingBox()).width > box.width + 50)
+  assert.ok(ink + 2 >= Math.min((await field.boundingBox()).width, box.width + 14))
+  await sample.close()
+  console.log("Cold-start math sample verified")
 } finally {
   await browser.close()
 }

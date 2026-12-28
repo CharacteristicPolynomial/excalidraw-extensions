@@ -7,8 +7,8 @@ import { connectPicking, selectGroup, selectionBlocked } from "./picking"
 type NativeStyles = { groupId: string; fonts: Map<string, string>; corners: Map<string, boolean> }
 
 function selection(elements: Elements, state: AppState, registry: readonly Extension[],
-  previous?: NativeStyles, reflow = false, cornersChanged = false) {
-  if (selectionBlocked(state)) return null
+  previous: NativeStyles | undefined, { reflow = false, cornersChanged = false, followMove = false }) {
+  if (selectionBlocked(state, followMove)) return null
   const ids = Object.keys(state.selectedElementIds).filter(id => state.selectedElementIds[id])
   if (!ids.length) return null
   const first = elements.find(e => !e.isDeleted && state.selectedElementIds[e.id])
@@ -79,9 +79,8 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
     listeners.forEach(listener => listener())
   }
   function sync(elements: Elements, state: AppState) {
-    const active = selection(elements, state, registry, snapshot.active?.styles)
-    // Keep a single panel position across revisions and transient unmounts
-    // (e.g. native dragging). A new selection gets a fresh starting point.
+    // Render the intact group during a native move, but leave editing blocked until pointerup.
+    const active = selection(elements, state, registry, snapshot.active?.styles, { followMove: true })
     const pinned = panelAnchor.current
     if (pinned && (active ? active.group.groupId !== pinned.groupId :
         !state.selectedGroupIds[pinned.groupId] || Object.keys(state.selectedGroupIds).length > 1)) {
@@ -94,7 +93,7 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
     }
     const view = [state.scrollX, state.scrollY, state.zoom.value, state.offsetLeft, state.offsetTop,
       state.width, state.height, state.theme, state.viewBackgroundColor, state.openSidebar?.name,
-      !!state.contextMenu].join("/")
+      !!state.contextMenu, state.selectedElementsAreBeingDragged].join("/")
     if (active.revision !== snapshot.active?.revision || view !== snapshot.view) {
       const panel = active.group.groupId !== snapshot.active?.group.groupId || snapshot.panel
       publish({ active, view, panel })
@@ -152,7 +151,7 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
       if (!connected || revision !== snapshot.active?.revision) return
       const scene = api.getSceneElementsIncludingDeleted()
       const current = selection(scene, api.getAppState(), registry, snapshot.active.styles,
-        derived, derived && snapshot.active.cornersChanged)
+        { reflow: derived, cornersChanged: derived && snapshot.active.cornersChanged })
       if (!current || current.revision !== revision) return
       const elements = change(scene)
       if (elements.length === scene.length && elements.every((e, i) => e === scene[i])) return

@@ -4,7 +4,9 @@ import { defineConfig } from "vite"
 export default defineConfig({
   build: {
     lib: { entry: "src/index.tsx", formats: ["es"], fileName: () => "index.js" },
-    rollupOptions: { external: /^(react|react-dom|@excalidraw\/excalidraw)(\/|$)/ },
+    rollupOptions: {
+      external: /^(react|react-dom|@excalidraw\/excalidraw|@mathjax\/[^/]+)(\/|$)/,
+    },
   },
   plugins: [{
     name: "extension-styles",

@@ -54,18 +54,31 @@ export async function buildConsumer({ test = false } = {}) {
   write("app.tsx", `
 import { StrictMode, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Excalidraw } from "@excalidraw/excalidraw"
+import { Excalidraw, convertToExcalidrawElements } from "@excalidraw/excalidraw"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import "@excalidraw/excalidraw/index.css"
 import { useExcalidrawExtensions } from "excalidraw-extensions"
 import "excalidraw-extensions/style.css"
 
+const params = new URLSearchParams(location.search)
+const sample = params.get("math") === "1" ? {
+  elements: convertToExcalidrawElements([
+    "面积是 $\\\\pi r^2$，直径是 $2r$",
+    "$$\\\\frac{a+b}{c}$$",
+    "$$\\\\int_0^1 x^2\\\\,dx = \\\\frac{1}{3}$$",
+  ].map((text, i) => ({
+    type: "text" as const, text, fontSize: 28,
+    x: Math.max(40, window.innerWidth / 2 - 172),
+    y: Math.max(128, window.innerHeight / 2 - 134) + 115 * i,
+  }))),
+} : undefined
+
 function App() {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
-  const sidebar = new URLSearchParams(location.search).get("floating") !== "1"
+  const sidebar = params.get("floating") !== "1"
   const ext = useExcalidrawExtensions({ api, readOnly: false, sidebar })
   return <div style={{ position: "relative", ${layout} }}>
-    <Excalidraw langCode="zh-CN" excalidrawAPI={setApi} renderTopRightUI={${toolbar}}>
+    <Excalidraw initialData={sample} langCode="zh-CN" excalidrawAPI={setApi} renderTopRightUI={${toolbar}}>
       {ext.sidebar}
     </Excalidraw>
     {ext.overlay}

@@ -4,7 +4,14 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 
 export type Elements = readonly ExcalidrawElement[]
 export type Group = { groupId: string; members: Elements }
-export type PanelAnchor = { groupId: string; left: number; top: number; width: number; height: number }
+export type PanelAnchor = {
+  groupId: string
+  center: { x: number; y: number }
+  left: number
+  top: number
+  width: number
+  height: number
+}
 export type EditContext = {
   api: ExcalidrawImperativeAPI
   revision: string

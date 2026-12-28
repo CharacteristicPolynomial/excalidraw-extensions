@@ -1,7 +1,7 @@
 {
   "name": "excalidraw-extensions",
-  "version": "0.1.2",
-  "description": "Native, editable radar charts for Excalidraw",
+  "version": "0.1.3",
+  "description": "Editable radar charts and inline LaTeX formulas for Excalidraw",
   "type": "module",
   "files": [
     "dist/index.js",
@@ -43,15 +43,19 @@
   },
   "devDependencies": {
     "@excalidraw/excalidraw": "0.18.1",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "@playwright/test": "1.59.1",
+    "@types/node": "24.10.1",
     "@types/react": "18.3.28",
     "@types/react-dom": "18.3.7",
-    "@types/node": "24.10.1",
-    "vite": "7.3.8",
+    "@vitejs/plugin-react": "5.1.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
     "typescript": "5.9.3",
-    "vitest": "4.0.18",
-    "@playwright/test": "1.59.1",
-    "@vitejs/plugin-react": "5.1.4"
+    "vite": "7.3.8",
+    "vitest": "4.0.18"
+  },
+  "dependencies": {
+    "@mathjax/mathjax-tex-font": "4.1.3",
+    "@mathjax/src": "4.1.3"
   }
 }

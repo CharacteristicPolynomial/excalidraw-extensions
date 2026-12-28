@@ -128,6 +128,7 @@ export function Overlay({ session }: { session: Session }) {
   if (!visible) return null
   return <div className="xee-host" ref={host}>
     <div className="xee-layer" key={active.group.groupId} data-theme={state.theme}
+      data-xee-follow={state.selectedElementsAreBeingDragged || undefined}
       onPointerDownCapture={event => {
         if (event.target instanceof Element && event.target.closest(".xee-handle")) focusCanvas()
       }}

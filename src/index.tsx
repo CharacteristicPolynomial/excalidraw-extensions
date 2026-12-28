@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { useLayoutEffect, useMemo } from "react"
 import { ExtensionSidebar, Overlay, Toolbar } from "./core/Controls"
 import { createSession } from "./core/session"
+import { MathLayer } from "./formula"
 import { radar } from "./radar"
 
 const registry = [radar]
@@ -25,9 +26,6 @@ export function useExcalidrawExtensions({ api, readOnly, sidebar = false }: Exte
   const session = useMemo(() => api && !readOnly ? createSession(api, registry) : null, [api, readOnly])
   useLayoutEffect(() => {
     if (!session) return
-    // Load the engine's numeric glyphs before the first chart is measured.
-    // The browser still uses its font fallback if a consumer is offline.
-    void document.fonts?.load("20px Excalifont", "0123456789").catch(() => {})
     return session.connect()
   }, [session])
   useLayoutEffect(() => {
@@ -37,8 +35,11 @@ export function useExcalidrawExtensions({ api, readOnly, sidebar = false }: Exte
   }, [api, sidebar, readOnly])
   return useMemo(() => ({
     renderTopRightUI: () => session ? <Toolbar key={session.api.id} session={session} sidebar={sidebar} /> : null,
-    overlay: session ? <Overlay key={session.api.id} session={session} /> : null,
+    overlay: api ? <>
+      <MathLayer key={"math-" + api.id} api={api} readOnly={readOnly} />
+      {session && <Overlay key={"controls-" + api.id} session={session} />}
+    </> : null,
     // The public replacement slot must be mounted before the first excalidrawAPI callback.
     sidebar: sidebar ? <ExtensionSidebar session={session} registry={registry} readOnly={readOnly} /> : null,
-  }), [session, sidebar, readOnly])
+  }), [session, sidebar, readOnly, api])
 }

@@ -19,15 +19,17 @@ export function usePanelPosition(chart: Radar, state: AppState, anchor: EditCont
   const [pin, setPin] = useState(() => anchor.current)
   const [moving, setMoving] = useState(false)
 
-  // Measure once, then keep the top-left corner independent of text metrics,
-  // element bounds and panel height. Never persist this in the drawing.
+  // Only movement of the *scene center* invalidates a manual pin. Text and
+  // dimension edits can change the bounding box without moving the chart.
+  const moved = pin && (Math.abs(pin.center.x - chart.center.x) > 1e-5 ||
+    Math.abs(pin.center.y - chart.center.y) > 1e-5)
   useLayoutEffect(() => {
-    if (!pin) {
-      const height = form.current!.offsetHeight
+    if (!pin || moved) {
+      const height = pin?.height ?? form.current!.offsetHeight
       const { left, top, width } = panelPosition(bounds(chart.members, state), state, height)
-      setPin({ groupId: chart.groupId, left, top, width, height })
+      setPin({ groupId: chart.groupId, center: chart.center, left, top, width, height })
     } else if (!moving) anchor.current = pin
-  }, [anchor, chart, state, pin, moving])
+  }, [anchor, chart, state, pin, moving, moved])
 
   function finish(cancel: boolean) {
     const drag = move.current

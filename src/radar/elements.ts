@@ -35,6 +35,7 @@ type Shape = {
   fontSize: number
   fontFamily: Text["fontFamily"]
   textAlign: TextAlign
+  coldWidth?: number
   pairWidth: number
 })
 
@@ -42,6 +43,16 @@ const key = (tag: Role) => tag.role === "polygon" ? "polygon" : tag.role + tag.i
 const metadata = (e: Element) => e.customData?.excalidrawExtensions
 
 export const DEFAULT_RADIUS = 164
+
+// Excalifont digit advances in thousandths of an em, measured at 0.18.1.
+// A cold browser otherwise measures all digits with the same fallback width.
+// Do not request a font just to measure the initial chart.
+const advances = [664, 427, 700, 608, 585, 618, 640, 558, 636, 629]
+function coldDigitWidth(text: string, family: Text["fontFamily"], size: number) {
+  if (family !== FONT_FAMILY.Excalifont || !/^\d{1,3}$/.test(text) ||
+      typeof document === "undefined" || document.fonts?.check("20px Excalifont", text)) return
+  return [...text].reduce((sum, c) => sum + advances[Number(c)], 0) * size / 1000
+}
 
 function layout(config: RadarConfig, center: Point, radius: number,
   parts = new Map<string, Element>(), reading = false): Shape[] {
@@ -67,10 +78,12 @@ function layout(config: RadarConfig, center: Point, radius: number,
     const ref = current ?? base
     const fontFamily = ref?.fontFamily ?? FONT_FAMILY.Excalifont
     const fontSize = ref?.fontSize ?? size * scale
-    const width = reading || current?.text === text ? current?.width ?? 0 :
+    const reuse = reading || current?.text === text
+    const coldWidth = reuse ? undefined : coldDigitWidth(text, fontFamily, fontSize)
+    const width = reuse ? current?.width ?? 0 : coldWidth ??
       convertToExcalidrawElements([{ type: "text", text, x: 0, y: 0, fontFamily, fontSize }])[0].width
     const height = fontSize * (ref?.lineHeight ?? 1.25)
-    return { fontSize, fontFamily, width, height }
+    return { fontSize, fontFamily, width, height, coldWidth }
   }
 
   for (let index = 0; index < levels; index++) {
@@ -122,7 +135,7 @@ function layout(config: RadarConfig, center: Point, radius: number,
       const x0 = inline ? left + dx : x - (side > 0 ? 0 : side < 0 ? m.width : m.width / 2)
       shapes.push({
         type: "text", tag: { role, index }, text, textAlign, fontFamily: m.fontFamily, fontSize: m.fontSize, pairWidth,
-        anchor: { x: anchorX(x0, m.width, textAlign), y: y + dy },
+        anchor: { x: anchorX(x0, m.width, textAlign), y: y + dy }, coldWidth: m.coldWidth,
         strokeColor: role === "value" ? color : "#212529",
       })
     }
@@ -173,7 +186,14 @@ function materialize(shapes: Shape[], config: RadarConfig, groupId: string): Ele
     }
   }))
   // Standalone conversion starts at a0. Let Excalidraw assign scene-local indices.
-  return native.map(e => ({ ...e, index: null }))
+  return native.map((e, i) => {
+    const shape = shapes[i]
+    if (shape.type === "text" && shape.coldWidth !== undefined && e.type === "text") {
+      const shift = shape.textAlign === "center" ? 0.5 : shape.textAlign === "right" ? 1 : 0
+      return { ...e, index: null, x: shape.anchor.x - shift * shape.coldWidth, width: shape.coldWidth }
+    }
+    return { ...e, index: null }
+  })
 }
 
 export function createRadar(config: RadarConfig, center: Point, radius: number, groupId: string): Element[] {
