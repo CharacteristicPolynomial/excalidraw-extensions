@@ -5,6 +5,7 @@ import { ExtensionSidebar, Overlay, Toolbar } from "./core/Controls"
 import { createSession } from "./core/session"
 import { MathLayer } from "./formula"
 import { radar } from "./radar"
+import "./style.css"
 
 const registry = [radar]
 

@@ -2,6 +2,7 @@ import { Button, DefaultSidebar, MainMenu, Sidebar } from "@excalidraw/excalidra
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { Extension } from "./extensions"
 import type { Session } from "./session"
+import { ExtensionHelp } from "../help/ExtensionHelp"
 
 // The public slot supplies the editor's theme and typography to the menu.
 export function Toolbar({ session, sidebar }: { session: Session; sidebar: boolean }) {
@@ -125,8 +126,10 @@ export function Overlay({ session }: { session: Session }) {
     return () => node.removeEventListener("wheel", preventPageZoom)
   }, [visible])
   function focusCanvas() { session.toolbar.current?.focus({ preventScroll: true }) }
-  if (!visible) return null
-  return <div className="xee-host" ref={host}>
+  const help = !state.openDialog && !state.openSidebar && !state.zenModeEnabled && !state.viewModeEnabled &&
+    <ExtensionHelp theme={state.theme} />
+  if (!visible) return help
+  return <>{help}<div className="xee-host" ref={host}>
     <div className="xee-layer" key={active.group.groupId} data-theme={state.theme}
       data-xee-follow={state.selectedElementsAreBeingDragged || undefined}
       onPointerDownCapture={event => {
@@ -144,5 +147,5 @@ export function Overlay({ session }: { session: Session }) {
         commit: (change, derived) => session.commit(active.revision, change, derived),
       })}
     </div>
-  </div>
+  </div></>
 }

@@ -1,3 +1,4 @@
+@import "./help/help.css";
 .xee-layer {
   --xee-bg: #fff;
   --xee-fg: #232329;
@@ -75,13 +76,19 @@
 .xee-choices svg { display: block; width: 1rem; height: 1rem; }
 .xee-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
 .xee-layer[data-xee-follow] * { pointer-events: none !important; }
+@font-face {
+  font-family: XeeCuteNote;
+  src: url("./formula/fonts/CuteNote-Regular.woff2?inline") format("woff2");
+  font-display: swap;
+}
+.xee-formulas { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .xee-math-layer {
   position: absolute; inset: 0; overflow: hidden; z-index: 1;
   pointer-events: none; user-select: none; clip-path: inset(100%);
 }
 .xee-scene-slice { position: absolute; transform-origin: top left; }
 .xee-scene-slice svg { display: block; }
-.xee-math {
+.xee-math, .xee-source-mirror {
   position: absolute; display: flex; align-items: center; pointer-events: none;
 }
 /* Measure native ink overflow with the loaded font, without a second canvas. */
@@ -90,9 +97,32 @@
   min-width: 100%; width: max-content;
   max-width: calc(100% + 1.5em); overflow: hidden; white-space: pre;
 }
-.xee-math > div { flex: none; overflow-wrap: anywhere; }
+.xee-math > div, .xee-source-mirror > div { flex: none; overflow-wrap: anywhere; }
+.xee-source-mirror { user-select: none; }
+.xee-invalid { text-decoration: underline wavy #e03131 1.4px; text-underline-offset: 3px; }
 .xee-equation { display: inline-block; line-height: 0; font-family: serif; }
 .xee-equation svg { display: block; overflow: visible; }
+.xee-equation math {
+  display: inline math; font-family: XeeCuteNote, math;
+  line-height: normal; white-space: normal; text-transform: none;
+}
+.xee-equation math[display="block"] { math-style: normal; }
+.xee-equation math[display="inline"] { math-style: compact; }
+.xee-equation math mtext { font-family: XeeCuteNote, var(--xee-text-font, system-ui); }
+.xee-formula-error {
+  position: absolute; z-index: 4; width: max-content; pointer-events: none; box-sizing: border-box;
+  font: 12px/1.45 system-ui, sans-serif; color: #ad341c;
+  padding: 5px 9px; border: 1px solid #ffc9bc; border-radius: 8px;
+  background: #fff5f0; box-shadow: 0 2px 7px #40100312;
+  max-width: min(320px, 92%); overflow-wrap: anywhere;
+}
+.xee-formula-error[data-theme=dark] { background: #3c2726; color: #ffc7b5; border-color: #80483f; }
+.xee-formula-error::before {
+  content: ""; position: absolute; top: -5px; left: var(--xee-arrow);
+  width: 7px; height: 7px; transform: translateX(-50%) rotate(45deg);
+  background: inherit; border: inherit; border-bottom: none; border-right: none;
+}
+.xee-formula-error[data-above]::before { top: auto; bottom: -5px; transform: translateX(-50%) rotate(225deg); }
 .xee-preview { position: absolute; transform-origin: top left; }
 .xee-layer .xee-handle {
   position: absolute; transform: translate(-50%, -50%); pointer-events: auto;

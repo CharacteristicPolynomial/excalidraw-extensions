@@ -1615,27 +1615,35 @@ test("32. 雷达控件和原生样式栏都取消 Ctrl 滚轮网页缩放，保�
 
 const mixed = "面积是 $\\pi r^2$，直径是 $2r$"
 const math = (page: Page) => page.locator(".xee-math")
-const penPi = (page: Page) => math(page).locator('path[data-c="1D70B"][stroke-linecap="round"]')
+const handwritten = (page: Page) => math(page).locator("svg[data-xee-formel]")
 async function nativeSource(page: Page) {
   return page.evaluate(() => {
     const active = (window as TestWindow).__draw!.getAppState().editingTextElement
     return active?.type === "text" ? active.originalText : null
   })
 }
+async function insertAndFinish(page: Page, text: string) {
+  await page.keyboard.insertText(text)
+  // The editing snapshot still holds the source at focus time. Wait for the
+  // live scene to receive the keystrokes before clicking off the text.
+  await page.waitForFunction(value => {
+    const api = (window as TestWindow).__draw!
+    const id = api.getAppState().editingTextElement?.id
+    return api.getSceneElements().some(e => e.id === id && e.type === "text" && e.originalText === value)
+  }, text)
+  await page.mouse.click(990, 740)
+  await expect.poll(() => nativeSource(page)).toBeNull()
+}
 async function typeText(page: Page, text: string, x = 510, y = 385) {
   await page.mouse.click(320, 760)
   await page.keyboard.press("t")
   await page.mouse.click(x, y)
   await expect.poll(() => nativeSource(page)).toBe("")
-  await page.keyboard.insertText(text)
-  await page.mouse.click(990, 740)
-  await expect.poll(() => nativeSource(page)).toBeNull()
+  await insertAndFinish(page, text)
 }
 async function retype(page: Page, text: string) {
   await page.keyboard.press("Control+a")
-  await page.keyboard.insertText(text)
-  await page.mouse.click(990, 740)
-  await expect.poll(() => nativeSource(page)).toBeNull()
+  await insertAndFinish(page, text)
 }
 
 test("33. 原生 T 混排，双击返回一整段带分隔符的原文，原生撤销、重做和删除", async ({ page }) => {
@@ -1644,9 +1652,9 @@ test("33. 原生 T 混排，双击返回一整段带分隔符的原文，原生�
   await expect(button(page, "数学公式")).toHaveCount(0)
   await page.mouse.click(310, 650)
   await typeText(page, mixed)
-  await expect(math(page).locator("svg")).toHaveCount(2)
+  await expect(handwritten(page)).toHaveCount(2)
   await expect(math(page)).toContainText("面积是")
-  await expect(math(page).locator("svg text").first()).toBeVisible()
+  await expect(handwritten(page).first().locator("path")).toHaveCount(3)
   const first = (await scene(page)).elements
   expect(first).toHaveLength(1)
   expect(first[0]).toMatchObject({ type: "text", text: mixed, x: 510, y: 385 })
@@ -1654,9 +1662,9 @@ test("33. 原生 T 混排，双击返回一整段带分隔符的原文，原生�
   await expect.poll(() => nativeSource(page)).toBe(mixed)
   await expect(math(page)).toHaveCount(0)
   await retype(page, "新公式 \\(a^2+b^2\\)")
-  await expect(math(page).locator("svg")).toHaveCount(1)
+  await expect(handwritten(page)).toHaveCount(1)
   await page.keyboard.press("Control+z")
-  await expect(math(page).locator("svg")).toHaveCount(2)
+  await expect(handwritten(page)).toHaveCount(2)
   expect((await scene(page)).elements[0].text).toBe(mixed)
   await page.keyboard.press("Control+Shift+z")
   await expect(math(page)).toContainText("新公式")
@@ -1672,13 +1680,13 @@ test("34. 原生文字样式、手写字体、拖动、复制和改副本", asyn
   await page.mouse.click(530, 398)
   const style = page.getByRole("region", { name: "选定形状操作" })
   await style.getByRole("button", { name: "#e03131", exact: true }).click()
-  await expect(math(page).locator("svg").first()).toHaveCSS("color", "rgb(224, 49, 49)")
-  await expect(penPi(page)).toHaveCSS("stroke", "rgb(224, 49, 49)")
+  await expect(handwritten(page).first()).toHaveCSS("color", "rgb(224, 49, 49)")
+  await expect(handwritten(page).first().locator("path").first()).toHaveCSS("fill", "rgb(224, 49, 49)")
   await style.getByTitle("大", { exact: true }).click()
-  await expect(math(page).locator("svg").first()).toHaveCSS("font-size", "28px")
+  await expect(handwritten(page).first()).toHaveCSS("font-size", "28px")
   await style.getByRole("button", { name: "Normal", exact: true }).click()
   await expect(math(page).locator("svg text")).toHaveCount(0)
-  await expect(penPi(page)).toHaveCount(0)
+  await expect(handwritten(page)).toHaveCount(0)
   await expect(math(page).locator('path[data-c="1D70B"]')).toHaveCount(1)
   const initial = (await math(page).boundingBox())!
   const from = { x: initial.x + 28, y: initial.y + 14 }
@@ -1703,7 +1711,7 @@ test("35. 粘贴跨行矩阵，错误命令、未闭合分隔符、普通价格�
   await page.evaluate(text => navigator.clipboard.writeText(text), source)
   await page.keyboard.press("Control+v")
   await page.mouse.click(390, 670)
-  await expect(math(page).locator("svg")).toHaveCount(1)
+  await expect(handwritten(page)).toHaveCount(1)
   for (const text of ["$\\badcommand$", "$x^", "$20 和 $30", "普通文字"]) {
     await page.mouse.dblclick(405, 166)
     await expect.poll(() => nativeSource(page)).not.toBeNull()
@@ -1719,10 +1727,10 @@ test("36. 标准场景只存 text，刷新、只读、全新导入仍排版，�
   await button(page, "本地保存").click()
   await page.reload()
   await ready(page)
-  await expect(math(page).locator("svg")).toHaveCount(2)
+  await expect(handwritten(page)).toHaveCount(2)
   await button(page, "只读").click()
   await expect(tools(page)).toBeHidden()
-  await expect(math(page).locator("svg")).toHaveCount(2)
+  await expect(handwritten(page)).toHaveCount(2)
   await button(page, "退出只读").click()
   const data = await exportFile(page)
   const file = JSON.parse(data.toString())
@@ -1737,7 +1745,7 @@ test("36. 标准场景只存 text，刷新、只读、全新导入仍排版，�
     await open(fresh, plain)
     await loadFile(fresh, data)
     await expect.poll(async () => (await scene(fresh)).elements[0]?.text).toBe(mixed)
-    await expect(math(fresh).locator("svg")).toHaveCount(plain ? 0 : 2)
+    await expect(handwritten(fresh)).toHaveCount(plain ? 0 : 2)
     const s = await scene(fresh)
     const corner = view(s, s.elements[0])
     await fresh.mouse.dblclick(corner.x + 24, corner.y + 10)
@@ -1753,11 +1761,11 @@ test("37. 普通文本预热原生字体后断网，第一次数学排版和再�
   page.on("request", request => requests.push(request.url()))
   await context.setOffline(true)
   await typeText(page, "$$\\frac{a+b}{c}$$", 445, 240)
-  await expect(math(page).locator("svg path, svg text").first()).toBeVisible()
+  await expect(handwritten(page).locator("rect")).toBeVisible()
   await page.mouse.dblclick(466, 248)
   await expect.poll(() => nativeSource(page)).toBe("$$\\frac{a+b}{c}$$")
   await retype(page, "$x^2+y^2=z^2$")
-  await expect(math(page).locator("svg [data-c='3D']")).toHaveCount(1)
+  await expect(handwritten(page).locator("path")).toHaveCount(8)
   for (const input of ["$\\require{html}$", "$\\includegraphics{https://example.invalid/img}$",
     "$\\href{https://example.invalid}{x}$", "$\\frac{a+b}{c}$"]) {
     await page.mouse.dblclick(466, 248)
@@ -1783,7 +1791,7 @@ test("38. 缩放、平移后排版与原生文本位置一致，双击任一公�
   expect(box.x).toBeCloseTo(expected.x, 0)
   expect(box.y).toBeCloseTo(expected.y, 0)
   expect(box.width).toBeCloseTo(s.elements[0].width * s.zoom, 0)
-  const eq = (await math(page).locator("svg").last().boundingBox())!
+  const eq = (await handwritten(page).last().boundingBox())!
   await page.mouse.dblclick(eq.x + eq.width / 2, eq.y + eq.height / 2)
   await expect.poll(() => nativeSource(page)).toBe(mixed)
   await expect(math(page)).toHaveCount(0)
@@ -1803,17 +1811,20 @@ test("39. 原生字形就绪后断网，雷达图新建、预览、撤销和中�
   await page.keyboard.press("Control+z")
   await checkVertex(page, 1, 80)
   await typeText(page, "面积是 $\\pi r^2$", 285, 180)
-  await expect(math(page).locator("svg")).toHaveCount(1)
-  await expect(penPi(page)).toBeVisible()
+  await expect(handwritten(page)).toHaveCount(1)
+  await expect(handwritten(page).locator("path")).toHaveCount(3)
   expect(requests).toEqual([])
 })
 
 test("40. 手写 π 支持命令、直接输入、分式和上标，保留大写和变体，双击不改变源码", async ({ page }) => {
   const source = "$\\pi + π + \\frac{\\pi}{2} + e^{i\\pi} + \\Pi + \\varpi$"
   await typeText(page, source, 300, 320)
-  await expect(penPi(page)).toHaveCount(4)
-  await expect(math(page).locator('path[data-c="3A0"],path[data-c="1D71B"]')).toHaveCount(2)
-  await expect(math(page).locator('path[stroke-linecap="round"]')).toHaveCount(4)
+  // CuteNote shares the outlines of pi and varpi. The fallback must preserve both.
+  const svg = math(page).locator("svg")
+  await expect(svg).toBeVisible()
+  const shapes = await svg.locator("path").evaluateAll(ps => ps.map(p => p.getAttribute("d")))
+  expect(shapes.filter(d => d === shapes[0])).toHaveLength(4)
+  expect(new Set([shapes[0], shapes.at(-3), shapes.at(-1)]).size).toBe(3)
   await page.mouse.dblclick(320, 332)
   await expect.poll(() => nativeSource(page)).toBe(source)
 })
@@ -1824,7 +1835,7 @@ async function expectFitted(page: Page) {
   await expect.poll(async () => {
     const element = (await scene(page)).elements.find(e => e.text === integral)
     if (!element) return false
-    const size = await math(page).locator("svg").boundingBox()
+    const size = await handwritten(page).boundingBox()
     return size && Math.abs(element.width - size.width) < 2 &&
       element.height >= size.height - 1 && element.height < size.height + 12
   }).toBe(true)
@@ -1918,14 +1929,14 @@ test("44. 只读和锁定的导入文本不写入尺寸，解锁后调整一次�
   text.locked = true
   text.customData = { owner: "test" }
   await loadFile(page, Buffer.from(JSON.stringify(file)))
-  await expect(math(page).locator("svg")).toHaveCount(1)
+  await expect(handwritten(page)).toHaveCount(1)
   expect((await scene(page)).elements[0].width).toBe(390)
   await button(page, "只读").click()
   await page.evaluate(() => {
     const api = (window as TestWindow).__draw!
     api.updateScene({ elements: api.getSceneElements().map(e => ({ ...e, locked: false, version: e.version + 1 })) })
   })
-  await expect(math(page).locator("svg")).toHaveCount(1)
+  await expect(handwritten(page)).toHaveCount(1)
   expect((await scene(page)).elements[0].width).toBe(390)
   await button(page, "退出只读").click()
   await expectFitted(page)
@@ -1936,4 +1947,127 @@ test("44. 只读和锁定的导入文本不写入尺寸，解锁后调整一次�
   expect(await allRecords(page)).toEqual(before)
   const saved = JSON.parse((await exportFile(page)).toString())
   expect(saved.elements[0]).toMatchObject({ type: "text", originalText: integral, customData: { owner: "test" } })
+})
+
+test("45. CuteNote 保留中英文及空格，sdf 三个字母各有位置，原文可编辑", async ({ page }) => {
+  const source = "中文 $\\text{面积 sdf}=\\pi r^2$，测试 $\\text{sdf}$"
+  await typeText(page, source, 345, 269)
+  await expect(math(page).locator("math mtext")).toHaveText("面积 sdf")
+  await expect(handwritten(page).locator("path")).toHaveCount(3)
+  await expect(math(page)).toContainText("中文")
+  await expect(math(page)).toContainText("，测试")
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const xs = await handwritten(page).locator("path").evaluateAll(ps => ps.map(p => p.getBoundingClientRect().left))
+  expect(xs[1] - xs[0]).toBeGreaterThan(3)
+  expect(xs[2] - xs[1]).toBeGreaterThan(3)
+  expect(await math(page).evaluate(el => (el as HTMLElement).translate)).toBe(false)
+  await page.mouse.dblclick(366, 278)
+  await expect.poll(() => nativeSource(page)).toBe(source)
+})
+
+test("46. 实时红色波浪线指向错误命令，保留正确片段与原生编辑，改正后消失", async ({ page }) => {
+  const mark = page.locator(".xee-invalid")
+  const tip = page.locator(".xee-formula-error")
+  const source = "中文 $x^2$，测试 $\\frac{1+\\badcmd}{2}$"
+  await page.mouse.click(310, 745)
+  await page.keyboard.press("t")
+  await page.mouse.click(350, 305)
+  await expect.poll(() => nativeSource(page)).toBe("")
+  await page.keyboard.insertText(source)
+  await expect(mark).toHaveText("\\badcmd")
+  await expect(mark).toHaveCSS("text-decoration-style", "wavy")
+  await expect(mark).toHaveCSS("text-decoration-color", "rgb(224, 49, 49)")
+  await expect(tip).toContainText("不支持的命令")
+  const aligned = async () => {
+    const a = (await mark.boundingBox())!, b = (await tip.boundingBox())!
+    expect(Math.abs(a.x + a.width / 2 - b.x - b.width / 2)).toBeLessThan(2)
+    expect(b.y).toBeGreaterThan(a.y + a.height)
+  }
+  await aligned()
+  await page.mouse.click(340, 665)
+  await expect(handwritten(page)).toHaveCount(1)
+  await expect(math(page)).toContainText("$\\frac{1+\\badcmd}{2}$")
+  await expect(mark).toHaveText("\\badcmd")
+  await aligned()
+  expect((await scene(page)).elements[0].text).toBe(source)
+  await page.mouse.dblclick(365, 315)
+  await expect.poll(() => nativeSource(page)).toBe(source)
+  await retype(page, "$\\frac{1}{$")
+  await expect(tip).toContainText("缺少右花括号")
+  await expect(mark).toHaveText("{")
+  await button(page, "只读").click()
+  await expect(tip).toHaveCount(0)
+  await button(page, "退出只读").click()
+  await page.mouse.dblclick(365, 315)
+  await expect.poll(() => nativeSource(page)).not.toBeNull()
+  await retype(page, "$\\frac{1}{2}$")
+  await expect(handwritten(page).locator("rect")).toHaveCount(1)
+  await expect(tip).toHaveCount(0)
+  await expect(mark).toHaveCount(0)
+})
+
+test("47. 扩展帮助离线搜索、预览、复制，快捷键不影响画布，原生帮助仍可打开", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-write", "clipboard-read"])
+  await typeText(page, "普通文字")
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const requests: string[] = []
+  page.on("request", r => requests.push(r.url()))
+  await context.setOffline(true)
+  const openHelp = button(page, "扩展帮助")
+  const dialog = page.getByRole("dialog", { name: "扩展帮助" })
+  const before = await allRecords(page)
+  await openHelp.click()
+  const query = dialog.getByRole("searchbox")
+  await query.fill("积分")
+  await expect(dialog.locator("svg[data-xee-formel]").first()).toBeVisible()
+  await query.fill("\\text")
+  await dialog.getByRole("button", { name: "复制 $\\text{测试 sdf}+1$" }).click()
+  await expect(dialog.getByRole("status")).toContainText("已复制")
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("$\\text{测试 sdf}+1$")
+  await button(page, "符号表").click()
+  while (await button(page, "显示更多").count()) await button(page, "显示更多").click()
+  await expect(dialog.locator(".xee-example")).toHaveCount(483)
+  await query.fill("infty")
+  await expect(dialog.getByRole("button", { name: "复制 $\\infty$", exact: true }).locator("svg[data-xee-formel]")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  expect(await allRecords(page)).toEqual(before)
+  expect(requests).toEqual([])
+  await context.setOffline(false)
+  await page.mouse.click(1404, 866)
+  await expect.poll(() => page.evaluate(() => (window as TestWindow).__draw!.getAppState().openDialog?.name)).toBe("help")
+})
+
+test("48. 手写公式不接收可执行标记，数学字母有别于普通字母", async ({ page }) => {
+  await typeText(page, "$\\text{<img src=x>}+\\sqrt{x}+\\infty$")
+  await expect(handwritten(page).locator("path")).toHaveCount(15)
+  await expect(handwritten(page).locator("rect")).toHaveCount(1)
+  await expect(handwritten(page).locator("img, a, script, [href], [src], [style], [onclick]")).toHaveCount(0)
+  await page.mouse.dblclick(525, 396)
+  await retype(page, "$\\mathbb{R}+R$")
+  await expect(math(page).locator("svg path")).toHaveCount(3)
+})
+
+test("49. Formel 用同一基线绘制根号和横线，局部颜色与原文都保留", async ({ page }) => {
+  const input = "$\\sqrt{\\textcolor{#6741d9}{\\pi}}$"
+  await typeText(page, input)
+  const svg = handwritten(page)
+  await expect(svg.locator("path")).toHaveCount(2)
+  await expect(svg.locator("text, image, foreignObject, style, use, script, [href]")).toHaveCount(0)
+  await expect(svg.locator("path").last()).toHaveCSS("fill", "rgb(103, 65, 217)")
+  const hook = (await svg.locator("path").first().boundingBox())!
+  const bar = (await svg.locator("rect").boundingBox())!
+  expect(Math.abs(hook.y - bar.y)).toBeLessThan(0.05)
+  expect(hook.x + hook.width).toBeGreaterThan(bar.x)
+  await page.mouse.dblclick(hook.x + 5, hook.y + 8)
+  await expect.poll(() => nativeSource(page)).toBe(input)
+})
+
+test("50. 禁用 WebAssembly 的页面也能显示和编辑公式", async ({ page }) => {
+  await page.evaluate(() => Object.defineProperty(window, "WebAssembly", { value: undefined }))
+  await typeText(page, integral)
+  await expect(math(page).locator("math mfrac")).toHaveCount(1)
+  await expect(handwritten(page)).toHaveCount(0)
+  await page.mouse.dblclick(525, 396)
+  await expect.poll(() => nativeSource(page)).toBe(integral)
 })

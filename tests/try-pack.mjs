@@ -64,8 +64,8 @@ const params = new URLSearchParams(location.search)
 const sample = params.get("math") === "1" ? {
   elements: convertToExcalidrawElements([
     "面积是 $\\\\pi r^2$，直径是 $2r$",
-    "$$\\\\frac{a+b}{c}$$",
-    "$$\\\\int_0^1 x^2\\\\,dx = \\\\frac{1}{3}$$",
+    "$$\\\\text{速度} = \\\\frac{\\\\text{距离}}{\\\\text{时间}}$$",
+    "$$\\\\int_{-\\\\infty}^{+\\\\infty} e^{-x^2}\\\\,dx = \\\\sqrt{\\\\textcolor{#6741d9}{\\\\pi}}$$",
   ].map((text, i) => ({
     type: "text" as const, text, fontSize: 28,
     x: Math.max(40, window.innerWidth / 2 - 172),

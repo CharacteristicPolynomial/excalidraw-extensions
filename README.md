@@ -1,6 +1,6 @@
 # excalidraw-extensions
 
-在已有的 Excalidraw 画布里，用原生文字工具混排文字和 LaTeX，或插入可以解组的手绘雷达图。两者都随标准 `.excalidraw` 文件保存。雷达图示例见 [examples/radar.excalidraw](examples/radar.excalidraw)。
+在已有的 Excalidraw 画布里，用原生文字工具混排文字和 LaTeX，或插入可以解组的手绘雷达图。可以直接导入[公式示例](examples/formulas.excalidraw)或[雷达图示例](examples/radar.excalidraw)。
 
 这是独立维护的第三方组件库。Git 标签采用 `vX.Y.Z`。
 
@@ -29,13 +29,20 @@ npm run dev
 面积是 $\pi r^2$，直径是 $2r$
 $$\frac{a+b}{c}$$
 欧拉公式 \(e^{i\pi}+1=0\)
+$$\int_{-\infty}^{+\infty} e^{-x^2}\,dx = \sqrt{\textcolor{#6741d9}{\pi}}$$
 \[\begin{pmatrix}1&2\\3&4\end{pmatrix}\]
 ```
 
 - 单个 `$` 配对用于行内公式，双美元符号和 `\[…\]` 支持跨行。未加分隔符的文本按原样显示。粘贴时要保留分隔符。
 - 独立的自动宽度文字在退出编辑后按排版结果调整原生选框。点选、拖动和双击使用这个范围。与其他文字、线条及图形重叠时，可以在原生工具栏内置顶或置底。
-- 左栏仍可调整字体、字号、颜色和对齐。选择 Excalifont 或 Virgil 时，公式中的小写 π 使用本地手绘笔画，普通拉丁字母和数字使用已加载的手写字形。大写 Π、变体 ϖ、其他希腊字母和积分等保留数学字形。移动、复制、删除、撤销和重做都使用原生操作。
-- 采用 MathJax 4.1.3 的 base 和 ams 语法，支持常见分式、根式、上下标、求和、积分与矩阵。每个文字框最多处理 4096 个 UTF-16 码元和 64 个文字或公式片段。遇到不支持的命令或排版失败时保留原文。
+- 左栏仍可调整字体、字号、颜色和对齐。选择 Excalifont 或 Virgil 时，Formel 根据 CuteNote 的字形尺寸排版并绘制透明 SVG。未单独着色的部分跟随原生描边色。移动、复制、删除、撤销和重做都使用原生操作。
+- 采用 MathJax 4.1.3 的 base、ams 和 color 模块，支持常见分式、根式、上下标、求和、积分与矩阵。局部颜色可用 `\textcolor{#6741d9}{x}` 或 `{\color{teal}x}`。每个文字框最多处理 4096 个 UTF-16 码元和 64 个文字或公式片段。超出限制时保留原文。
+- 右下角的书本图标打开「扩展帮助 → 数学公式」。支持按命令名或中文名称搜索，点击示例复制包含分隔符的完整写法。剪贴板不可用时会选中示例以便手动复制。原生问号仍打开 Excalidraw 帮助。
+- 在公式里写普通文字可用 `$\text{面积 sdf}=\pi r^2$`。只有部分命令可以嵌套在 `\text{}` 内。输入错误时保留有问题的原文，其他公式照常排版。红色波浪线和气泡只显示在可编辑的画布上。宏展开、手动限宽、特殊换行等情况下，定位可能只精确到公式段。
+
+MathJax 解析 LaTeX 并定位语法错误。退出编辑后，扩展将经过筛选的 MathML 交给 Formel 0.5.1，使用 CuteNote Regular 0.2.0 的 OpenType MATH 数据生成字形轮廓。移动和缩放会复用同一份排版结果。WebAssembly 和 TTF 都内嵌在 ESM 包内，首次需要手写公式时才初始化。无需安装 TeX。
+
+当 WebAssembly 不可用，或公式包含 CuteNote 缺少的字形（如 `\text{中文}`）时，该段优先回退到浏览器 MathML。普通字体、特殊字母变体及部分无法区分的希腊字母组合使用 MathJax SVG。罕见字符的效果取决于本机字体。严格的内容安全策略可能禁用 WebAssembly 或样式内的本地 WOFF2 回退字体。原始授权随包提供，见 `dist/CuteNote-OFL.txt`、`dist/Formel-LICENSE.txt` 和 `dist/Formel-THIRD_PARTY.md`。
 
 ### 本地运行
 
@@ -73,7 +80,7 @@ F1 分数 65
 对本地安装包可执行以下命令。已有项目如已提供匹配的三项依赖，只需安装最后一个文件。
 
 ```sh
-npm install react@18.3.1 react-dom@18.3.1 @excalidraw/excalidraw@0.18.1 ./excalidraw-extensions-0.1.3.tgz
+npm install react@18.3.1 react-dom@18.3.1 @excalidraw/excalidraw@0.18.1 ./excalidraw-extensions-0.1.4.tgz
 ```
 
 ```tsx

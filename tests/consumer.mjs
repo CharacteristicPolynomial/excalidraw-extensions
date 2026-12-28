@@ -12,6 +12,16 @@ assert.deepEqual(files.map(f => join(f.parentPath, f.name).slice(installed.lengt
   [...pkg.files, "README.md", "package.json"].sort())
 for (const f of files) {
   const contents = readFileSync(join(f.parentPath, f.name), "utf8")
+  if (f.name === "CuteNote-OFL.txt") {
+    assert.equal(contents.replaceAll("\r", ""), readFileSync("src/formula/fonts/OFL.txt", "utf8").replaceAll("\r", ""))
+    continue // The original copyright notices include public upstream project URLs.
+  }
+  if (f.name.startsWith("Formel-")) {
+    const original = "node_modules/@manuel-rhdt/formel-wasm/" + (f.name.endsWith(".md") ? "THIRD_PARTY.md" : "LICENSE")
+    assert.equal(contents, readFileSync(original, "utf8"))
+    continue
+  }
+  if (f.name === "style.css") assert.match(contents, /data:font\/woff2;base64,/)
   assert.doesNotMatch(contents, /[a-z]:[\\/]Users[\\/]|\/home\/|\/Users\/|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|github\.com\/|npm_[\w]{20,}|gh[pousr]_[\w]{20,}|_authToken|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i)
   if (/\.(js|css)$/.test(f.name)) {
     assert.doesNotMatch(contents, /\b(fetch|import|sendBeacon|WebSocket|EventSource|XMLHttpRequest|Worker|importScripts)\s*\(|document\.fonts\??\.load\s*\(|@import\s|url\(\s*["']?https?:/i)
@@ -152,8 +162,10 @@ async function exercise(origin, secure) {
   await page.mouse.click(365, 480)
   await editor.waitFor({ state: "hidden" })
   const math = page.locator(".xee-math")
-  await math.locator("svg").waitFor()
-  await math.locator('path[data-c="1D70B"][stroke-linecap="round"]').waitFor()
+  const svg = math.locator("svg[data-xee-formel]")
+  await svg.waitFor()
+  assert.equal(await svg.locator("path").count(), 3)
+  assert.equal(await svg.locator("text, image, foreignObject, style, use, script, [href]").count(), 0)
   const posMath = await math.boundingBox()
   assert.ok(Math.abs(posMath.x - 365) < 10 && Math.abs(posMath.y - 330) < 10)
   await page.mouse.dblclick(390, 340)
@@ -180,7 +192,8 @@ try {
   const sample = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   await serveAssets(sample, "http://127.0.0.1:5177")
   await sample.goto("http://127.0.0.1:5177/?math=1")
-  await sample.locator(".xee-math svg").nth(3).waitFor()
+  await sample.locator(".xee-math svg[data-xee-formel]").nth(2).waitFor()
+  await sample.locator(".xee-math math mtext").first().waitFor()
   await sample.evaluate(() => document.fonts.ready.then(() => true))
   const first = sample.locator(".xee-math").first()
   await sample.waitForFunction(() => {

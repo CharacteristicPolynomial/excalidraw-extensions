@@ -87,13 +87,14 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
       panelAnchor.current = null
     }
     if (!active) {
-      const view = [state.height, state.theme, state.openDialog?.name, state.viewModeEnabled].join("/")
+      const view = [state.height, state.theme, state.openDialog?.name, state.openSidebar?.name,
+        state.zenModeEnabled, state.viewModeEnabled].join("/")
       if (snapshot.active || view !== snapshot.view) publish({ ...idle, view })
       return
     }
     const view = [state.scrollX, state.scrollY, state.zoom.value, state.offsetLeft, state.offsetTop,
       state.width, state.height, state.theme, state.viewBackgroundColor, state.openSidebar?.name,
-      !!state.contextMenu, state.selectedElementsAreBeingDragged].join("/")
+      !!state.contextMenu, state.selectedElementsAreBeingDragged, state.zenModeEnabled, state.openDialog?.name].join("/")
     if (active.revision !== snapshot.active?.revision || view !== snapshot.view) {
       const panel = active.group.groupId !== snapshot.active?.group.groupId || snapshot.panel
       publish({ active, view, panel })

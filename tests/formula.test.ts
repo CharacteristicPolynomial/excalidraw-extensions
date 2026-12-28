@@ -1,17 +1,19 @@
 import { expect, test } from "vitest"
 import { MathJaxTexFont } from "@mathjax/mathjax-tex-font/js/svg.js"
 import { typeset } from "../src/formula/formula"
-import { parseMath, sourceLimit } from "../src/formula/parse"
+import { diagnose, parseMath, sourceLimit } from "../src/formula/parse"
+import { symbols, topics } from "../src/help/commands"
 
 test("inline runs keep the surrounding words, escapes and multiple delimiters", () => {
   expect(parseMath("面积是 $\\pi r^2$，直径是 \\(2r\\)。")).toEqual([
-    { kind: "text", value: "面积是 " }, { kind: "math", value: "\\pi r^2", display: false },
-    { kind: "text", value: "，直径是 " }, { kind: "math", value: "2r", display: false },
+    { kind: "text", value: "面积是 " }, { kind: "math", value: "\\pi r^2", display: false, source: "$\\pi r^2$" },
+    { kind: "text", value: "，直径是 " }, { kind: "math", value: "2r", display: false, source: "\\(2r\\)" },
     { kind: "text", value: "。" },
   ])
   const matrix = "\\begin{matrix}a & b \\\\ c & d\\end{matrix}"
   for (const [a, b] of [["$$", "$$"], ["\\[", "\\]"]]) {
-    expect(parseMath(a + "\n" + matrix + "\n" + b)).toEqual([{ kind: "math", value: matrix, display: true }])
+    const source = a + "\n" + matrix + "\n" + b
+    expect(parseMath(source)).toEqual([{ kind: "math", value: matrix, display: true, source }])
   }
   for (const literal of ["\\$40", "$20 和 $30", "$unfinished", "普通文字", "$x$" + "a".repeat(sourceLimit)]) {
     expect(parseMath(literal)).toBeNull()
@@ -47,5 +49,40 @@ test("bad input cannot load extra packages or poison the next formula", () => {
   for (const latex of ["\\badcommand", "\\frac{a}{", "\\require{html}", "\\href{url}{x}", "\\includegraphics{foo}"]) {
     expect(() => typeset(latex)).toThrow()
     expect(typeset("x^2")).toEqual(expected)
+  }
+})
+
+test("every help example and named symbol parses with the bundled TeX configuration", () => {
+  expect(new Set(symbols).size).toBe(483)
+  for (const source of [...topics.flatMap(t => t.entries.map(row => row[1])), ...symbols.map(s => "$\\" + s + "$")]) {
+    const runs = parseMath(source)
+    expect(runs?.some(r => r.kind === "math"), source).toBe(true)
+    for (const run of runs ?? []) {
+      expect(run.kind).not.toBe("error")
+      if (run.kind === "math") expect(() => typeset(run.value), source).not.toThrow()
+    }
+  }
+})
+
+test("local color settings cannot leak across formulas or reference other resources", () => {
+  expect(typeset("\\textcolor{#6741d9}{x}").svg).toContain("#6741d9")
+  const original = typeset("\\color{red}x")
+  typeset("\\definecolor{red}{RGB}{1,2,3}\\color{red}y")
+  expect(typeset("\\color{red}x")).toEqual(original)
+  expect(() => typeset("\\textcolor{url(https://example.invalid)}{x}")).toThrow()
+})
+
+test("diagnostics locate a nested command, a missing brace and an unclosed delimiter in the original input", () => {
+  for (const [source, token] of [["$  x+\\frac{\\oops}{2} $", "\\oops"], ["$$\\frac{2}{$$", "{"],
+    ["\\(\\bad\\)", "\\bad"], ["$x^", "$"], ["$a^$", "^"], ["$x}+1$", "}"]]) {
+    const run = parseMath(source)![0]
+    if (run.kind === "text") throw new Error("missing diagnostic")
+    let error: unknown
+    if (run.kind === "math") {
+      try { typeset(run.value, false) } catch (err) { error = err }
+      expect(error).toBeTruthy()
+    }
+    const issue = diagnose(run, error)
+    expect(issue.source.slice(issue.start, issue.end), source).toBe(token)
   }
 })
