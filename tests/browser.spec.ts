@@ -468,6 +468,10 @@ test("7. 组内编辑、锁定、旋转和成员缺失时隐藏控件并保留�
   }, group)
   await enterGroup(selected(s).group)
   await expect(handles(page)).toHaveCount(0)
+  await button(page, "增强工具").click()
+  await button(page, "雷达图").click()
+  await expect(page.getByText("请先退出组内编辑，再插入图形")).toBeVisible()
+  expect(polygons(await scene(page))).toHaveLength(1)
   await enterGroup(null)
   await expect(handles(page)).toHaveCount(6)
   for (const patch of [{ locked: true }, { angle: Math.PI / 6 }]) {

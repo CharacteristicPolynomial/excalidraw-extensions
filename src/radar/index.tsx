@@ -13,7 +13,8 @@ export const radar = defineExtension({
   create(center, state, groupId) {
     const available = state.height - (state.width < 520 ? 260 : 180)
     const screenRadius = Math.min(164, state.width * 0.27, Math.max(60, available / 2.9))
-    return createRadar(structuredClone(DEFAULT_CONFIG), center, screenRadius / state.zoom.value, groupId)
+    const config = { ...DEFAULT_CONFIG, dims: DEFAULT_CONFIG.dims.map(dim => ({ ...dim })) }
+    return createRadar(config, center, screenRadius / state.zoom.value, groupId)
   },
   recognize: recognizeRadar,
   Editor: RadarEditor,

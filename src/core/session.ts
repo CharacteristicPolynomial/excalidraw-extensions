@@ -32,6 +32,22 @@ type Snapshot = {
 }
 const idle: Snapshot = { active: null, view: "", panel: false }
 
+function newGroupId() {
+  // Unlike randomUUID(), getRandomValues() also works on plain HTTP origins.
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")
+}
+
+function insertionBlocker(state: AppState) {
+  if (state.viewModeEnabled) return "当前画布只读"
+  if (state.editingGroupId) return "请先退出组内编辑，再插入图形"
+  if (state.editingTextElement || state.editingLinearElement || state.openDialog) {
+    return "请先结束当前编辑，再插入图形"
+  }
+  if (state.isLoading || state.width <= 0 || state.height <= 0) return "画布正在加载，请稍后再试"
+  return null
+}
+
 function selectGroup(elements: Elements, id: string) {
   return {
     selectedGroupIds: { [id]: true },
@@ -85,14 +101,18 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
       }
     },
     insert(extension: Extension) {
+      if (!connected) return
       const state = api.getAppState()
-      if (!connected || state.viewModeEnabled || state.editingGroupId || state.editingTextElement ||
-          state.editingLinearElement || state.openDialog) return
+      const message = insertionBlocker(state)
+      if (message) {
+        api.setToast({ message })
+        return
+      }
       const center = viewportCoordsToSceneCoords({
         clientX: state.offsetLeft + state.width / 2,
         clientY: state.offsetTop + state.height / 2,
       }, state)
-      const groupId = crypto.randomUUID()
+      const groupId = newGroupId()
       const added = extension.create(center, state, groupId)
       focusToolbar()
       if (state.activeTool.type !== "selection") api.setActiveTool({ type: "selection" })

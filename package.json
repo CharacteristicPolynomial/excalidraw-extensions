@@ -1,6 +1,6 @@
 {
   "name": "excalidraw-extensions",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Native, editable radar charts for Excalidraw",
   "type": "module",
   "files": [

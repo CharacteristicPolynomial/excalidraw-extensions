@@ -2,7 +2,9 @@
 
 把可编辑的手绘雷达图加入已有的 React 画布。图形完全由 Excalidraw 的原生折线和文字组成。保存为标准 `.excalidraw` 文件后，未安装扩展的编辑器也能打开、移动、复制和解组。示例文件在 [examples/radar.excalidraw](examples/radar.excalidraw)。
 
-这是独立维护的第三方组件库。首版为 `0.1.0`，Git 标签采用 `vX.Y.Z`。
+这是独立维护的第三方组件库。Git 标签采用 `vX.Y.Z`。
+
+`0.1.1` 修复了通过局域网 HTTP 地址访问时点击「雷达图」无法新建的问题。新旧版本使用同一场景协议，原有文件无需转换。升级后需重新构建使用方的前端，确认加载的是新包。
 
 ## 快速试用
 
@@ -26,7 +28,7 @@ npm run dev
 对本地安装包可执行以下命令。已有项目如已提供匹配的三项依赖，只需安装最后一个文件。
 
 ```sh
-npm install react@18.3.1 react-dom@18.3.1 @excalidraw/excalidraw@0.18.1 ./excalidraw-extensions-0.1.0.tgz
+npm install react@18.3.1 react-dom@18.3.1 @excalidraw/excalidraw@0.18.1 ./excalidraw-extensions-0.1.1.tgz
 ```
 
 ```tsx

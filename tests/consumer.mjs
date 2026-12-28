@@ -58,24 +58,37 @@ for (const f of files) {
 console.log("Verified package contents and privacy checks", files.length, "files")
 execFileSync(process.execPath, ["node_modules/typescript/bin/tsc"], opts)
 cpSync(file("node_modules/@excalidraw/excalidraw/dist/prod/fonts"), file("public/fonts"), { recursive: true })
-const { createServer } = await import(pathToFileURL(file("node_modules/vite/dist/node/index.js")).href)
-const server = await createServer({
-  root, configFile: false, server: { host: "127.0.0.1", port: 5177, strictPort: false, proxy: {} },
-})
-let browser
-try {
-  await server.listen()
-  const url = server.resolvedUrls.local[0]
-  browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL ?? "msedge" })
+const { build } = await import(pathToFileURL(file("node_modules/vite/dist/node/index.js")).href)
+await build({ root, configFile: false, logLevel: "error" })
+// Fulfill requests from the compiled consumer, without opening a LAN listener
+// or changing browser capabilities. Edge derives the secure context itself.
+const output = file("dist")
+const assets = new Map(readdirSync(output, { recursive: true, withFileTypes: true })
+  .filter(f => f.isFile())
+  .map(f => {
+    const path = join(f.parentPath, f.name)
+    return ["/" + path.slice(output.length + 1).replaceAll("\\", "/"), path]
+  }))
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL ?? "msedge" })
+async function exercise(origin, secure) {
   const page = await browser.newPage({ viewport: { width: 1540, height: 940 } })
   page.setDefaultTimeout(20000)
-  page.on("pageerror", error => console.error(error))
-  await page.route("**/*", route => route.request().url().startsWith(url) ? route.continue() : route.abort())
-  await page.goto(url)
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url())
+    const path = assets.get(url.pathname === "/" ? "/index.html" : url.pathname)
+    return url.origin === origin && path ? route.fulfill({ path }) : route.abort()
+  })
+  await page.goto(origin)
+  assert.equal(await page.evaluate(() => window.isSecureContext), secure)
+  if (!secure) assert.equal(await page.evaluate(() => typeof crypto.randomUUID), "undefined")
   await page.getByText("Other").waitFor()
   for (const name of ["增强工具", "雷达图"]) await page.getByRole("button", { name, exact: true }).click()
+  assert.deepEqual(errors, [])
   const handle = page.getByTestId("radar-handle-1")
   await handle.waitFor()
+  assert.equal(await page.getByTestId(/^radar-handle-/).count(), 6)
   assert.equal(await handle.evaluate(el => getComputedStyle(el).position), "absolute")
   const box = await handle.boundingBox()
   const x = box.x + box.width / 2
@@ -87,8 +100,14 @@ try {
   await page.getByRole("button", { name: "时效性 50" }).waitFor()
   await page.keyboard.press("Control+z")
   await page.getByRole("button", { name: "时效性 80" }).waitFor()
-  console.log("Tarball verified: ESM, TypeScript, CSS, host toolbar, offset drag and undo")
+  assert.deepEqual(errors, [])
+  await page.close()
+  console.log("Tarball verified", origin, "ESM, TypeScript, CSS, host toolbar, six handles, offset drag and undo")
+}
+try {
+  await exercise("http://127.0.0.1:5177", true)
+  await exercise("http://radar.test", false)
+  await exercise("https://radar.test", true)
 } finally {
-  await browser?.close()
-  await server.close()
+  await browser.close()
 }
