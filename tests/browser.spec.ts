@@ -8,20 +8,34 @@ type Metadata = {
   index: number
   config?: {
     dims: { name: string; value: number }[]
-    fill: string; levels: number; color: string; showValues: boolean
+    grid?: "circle"; fill: string; levels: number; color: string; showValues: boolean
   }
 }
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
+const tools = (page: Page) => page.getByTitle("增强工具", { exact: true })
 const handle = (page: Page, index = 0) => page.getByTestId(`radar-handle-${index}`)
 const handles = (page: Page) => page.getByTestId(/^radar-handle-\d+$/)
-const field = (page: Page, label: string) =>
-  page.getByRole("form", { name: "编辑雷达图" }).getByLabel(label, { exact: true })
+const panel = (page: Page) => page.getByRole("form", { name: "编辑雷达图" })
+const field = (page: Page, label: string) => panel(page).getByLabel(label, { exact: true })
+
+const batch = (page: Page) => field(page, "维度文本")
+async function batchLines(page: Page) {
+  return (await batch(page).inputValue()).split("\n")
+}
+async function commitLines(page: Page, lines: string[]) {
+  await batch(page).fill(lines.join("\n"))
+  await batch(page).press("Control+Enter")
+  await expect(batch(page)).not.toBeFocused()
+}
+function dataPoint(s: Scene, index: number) {
+  return selected(s)?.points[index]
+}
 
 async function open(page: Page, plain = false) {
   await page.goto(plain ? "/?plain=1&e2e=1" : "/?e2e=1")
   await ready(page)
-  if (!plain) await expect(button(page, "增强工具")).toBeEnabled()
+  if (!plain) await expect(tools(page)).toBeVisible()
   await page.evaluate(() => document.fonts.ready.then(() => true))
 }
 
@@ -36,15 +50,16 @@ async function ready(page: Page, previousId?: string) {
 async function scene(page: Page) {
   return page.evaluate(() => {
     const api = (window as TestWindow).__draw!
-    const { scrollX, scrollY, offsetLeft, offsetTop, zoom, selectedElementIds } = api.getAppState()
+    const { scrollX, scrollY, offsetLeft, offsetTop, width, height, zoom, selectedElementIds } = api.getAppState()
     const elements = api.getSceneElements().map(el => ({
       id: el.id, type: el.type, x: el.x, y: el.y, width: el.width, height: el.height,
       group: el.groupIds[0], selected: !!selectedElementIds[el.id],
       text: el.type === "text" ? el.text : "",
+      fontSize: el.type === "text" ? el.fontSize : null,
       points: el.type === "line" ? el.points.map(([x, y]) => ({ x: el.x + x, y: el.y + y })) : [],
       meta: el.customData?.excalidrawExtensions as Metadata | undefined,
     }))
-    return { id: api.id, elements, scrollX, scrollY, offsetLeft, offsetTop, zoom: zoom.value }
+    return { id: api.id, elements, scrollX, scrollY, offsetLeft, offsetTop, width, height, zoom: zoom.value }
   })
 }
 
@@ -62,12 +77,24 @@ function axisPoint(s: Scene, index: number, percent: number) {
   return { x: c.x + (e.x - c.x) * percent / 100, y: c.y + (e.y - c.y) * percent / 100 }
 }
 
-async function insert(page: Page) {
+async function insert(page: Page, floating = false) {
   const count = polygons(await scene(page)).length
-  await button(page, "增强工具").click()
-  await page.getByText("雷达图", { exact: true }).click()
+  await tools(page).click()
+  const sidebar = page.getByRole("tabpanel")
+  if (floating) {
+    await expect(sidebar).toBeHidden()
+    await button(page, "雷达图").click()
+  } else {
+    await expect(page.getByRole("tab", { name: "增强工具", exact: true })).toBeVisible()
+    await sidebar.getByRole("button", { name: "雷达图", exact: true }).click()
+    await expect(sidebar).toBeHidden()
+  }
   await expect.poll(async () => polygons(await scene(page)).length).toBe(count + 1)
   await expect(handles(page)).toHaveCount(6)
+  await expect(panel(page)).toBeVisible()
+  await expect(page.getByTestId("radar-add-axis")).toHaveCount(0)
+  await expect(button(page, "添加维度")).toBeVisible()
+  await expect(button(page, "编辑数据")).toHaveCount(0)
   const s = await scene(page)
   expect(s.elements.filter(el => el.group === selected(s).group).every(el => el.selected)).toBe(true)
   return s
@@ -80,11 +107,17 @@ async function drag(page: Page, from: Point, to: Point) {
   await page.mouse.up()
 }
 
+async function movePanel(page: Page, dx: number, dy = 0) {
+  const grip = (await button(page, "移动面板").boundingBox())!
+  const from = { x: grip.x + 10, y: grip.y + 10 }
+  await drag(page, from, { x: from.x + dx, y: from.y + dy })
+}
+
 async function startVertexDrag(page: Page, index: number, percent: number) {
   const s = await scene(page)
   const from = await handle(page, index).boundingBox()
   expect(from).toBeTruthy()
-  const expected = view(s, selected(s).points[index])
+  const expected = view(s, dataPoint(s, index))
   const x = from!.x + from!.width / 2
   const y = from!.y + from!.height / 2
   expect(Math.hypot(x - expected.x, y - expected.y)).toBeLessThan(1.5)
@@ -109,7 +142,7 @@ async function dragVertex(page: Page, index: number, percent: number, cancel?: "
 async function checkVertex(page: Page, index: number, value: number) {
   await expect.poll(async () => {
     const s = await scene(page)
-    const point = selected(s)?.points[index]
+    const point = dataPoint(s, index)
     if (!point) return null
     const target = axisPoint(s, index, value)
     return [
@@ -165,6 +198,12 @@ test("1. 插入六维图，拖动时效性，一次撤销和重做", async ({ pa
   await checkVertex(page, 1, 80)
   await dragVertex(page, 1, 50)
   await checkVertex(page, 1, 50)
+  // A tap inside the hit target, 8 px off the axis point, must not edit or push history.
+  const beforeTap = await allRecords(page)
+  const top = view(initial, selected(initial).points[0])
+  await page.mouse.click(top.x, top.y + 8)
+  await checkVertex(page, 0, 90)
+  expect(await allRecords(page)).toEqual(beforeTap)
   await page.keyboard.press("Control+z")
   await checkVertex(page, 1, 80)
   await page.keyboard.press("Control+Shift+z")
@@ -176,6 +215,7 @@ test("1. 插入六维图，拖动时效性，一次撤销和重做", async ({ pa
   }
   await page.mouse.click(310, 690)
   await expect(handles(page)).toHaveCount(0)
+  await expect(panel(page)).toBeHidden()
 })
 
 test("2. 原生平移、缩放、移动、等比缩放，零值、满值及 3 至 12 维", async ({ page }) => {
@@ -212,43 +252,77 @@ test("2. 原生平移、缩放、移动、等比缩放，零值、满值及 3 �
     await dragVertex(page, i, -15)
     await checkVertex(page, i, 0)
   }
-  await button(page, "编辑雷达图").click()
-  await field(page, "维度数值 1").fill("75")
-  await field(page, "维度数值 2").fill("45")
-  await field(page, "维度名称 2").fill("中文维度名称")
-  for (const i of [6, 5, 4]) await button(page, `删除维度 ${i}`).click()
-  await button(page, "应用").click()
-  await expect(handles(page)).toHaveCount(3)
+  await expect(batch(page)).toBeVisible()
+  await expect(panel(page).getByRole("button", { name: /^(应用|取消)$/ })).toHaveCount(0)
+  const lines = await batchLines(page)
+  lines[0] = "准确率 75"
+  lines[1] = "中文维度名称 45"
+  await batch(page).fill(lines.join("\n"))
+  await expect(handle(page, 0)).toHaveAccessibleName("准确率 75")
+  await expect(handle(page, 1)).toHaveAccessibleName("中文维度名称 45")
+  await checkVertex(page, 0, 0)
+  await checkVertex(page, 1, 0)
+  await batch(page).press("Control+Enter")
   await checkVertex(page, 0, 75)
   await checkVertex(page, 1, 45)
-  expect(member(await scene(page), "label", 1).text.replace(/\s/g, "")).toBe("中文维度名称")
-  await button(page, "编辑雷达图").click()
-  for (let i = 3; i < 12; i++) await button(page, "添加维度").click()
-  await button(page, "应用").click()
+  for (const i of [5, 4, 3]) await commitLines(page, lines.slice(0, i))
+  await expect(handles(page)).toHaveCount(3)
+  await page.keyboard.press("Control+z")
+  await expect(handles(page)).toHaveCount(4)
+  expect((await batchLines(page))[3]).toBe("资源效率 85")
+  await checkVertex(page, 3, 85)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(handles(page)).toHaveCount(3)
+  expect(await batchLines(page)).toHaveLength(3)
+  await checkVertex(page, 0, 75)
+  await checkVertex(page, 1, 45)
+  const triangle = await scene(page)
+  expect(member(triangle, "label", 1).text.replace(/\s/g, "")).toBe("中文维度名称")
+  expect(selected(triangle).meta!.config!.dims).toHaveLength(3)
+  expect(triangle.elements).toHaveLength(4 + 1 + 3 * 3) // rings, polygon, axis/label/value per dimension
+  for (const el of triangle.elements) {
+    expect(el.selected && el.group === selected(triangle).group).toBe(true)
+    if (el.type === "text") expect(el.text.trim()).not.toBe("")
+    else expect(el.points).toHaveLength(el.meta?.role === "axis" ? 2 : 4)
+  }
+  await batch(page).fill("准确率 75\n中文维度名称 45")
+  await expect(panel(page).getByRole("alert")).toContainText("至少")
+  await batch(page).press("Escape")
+  for (let i = 3; i < 12; i++) {
+    await button(page, "添加维度").click()
+    await page.getByLabel("原位修改名称 " + (i + 1), { exact: true }).press("Escape")
+  }
+  await expect(button(page, "添加维度")).toBeDisabled()
   await expect(handles(page)).toHaveCount(12)
   await dragVertex(page, 11, 90)
   await checkVertex(page, 11, 90)
-
-  await button(page, "编辑雷达图").click()
-  await field(page, "维度名称 2").press("Control+a")
-  await field(page, "维度名称 2").press("Backspace")
-  await expect(button(page, "应用")).toBeDisabled()
-  await button(page, "取消").click()
+  expect((await batchLines(page))[11]).toBe("维度 12 90")
+  await batch(page).press("Control+a")
+  await batch(page).press("Backspace")
+  await expect(batch(page)).toHaveValue("")
+  await expect(handles(page)).toHaveCount(12)
+  await button(page, "关闭面板").click()
+  await expect(panel(page)).toHaveCount(0)
   await checkVertex(page, 1, 45)
-  await button(page, "编辑雷达图").click()
-  await button(page, "上移维度 2").click()
-  await button(page, "颜色 #087f5b").click()
-  await page.getByRole("combobox", { name: "填充" }).selectOption("solid")
+  const topLabel = labelCenter(await scene(page), 0)
+  await page.mouse.click(290, 780)
+  await expect(handles(page)).toHaveCount(0)
+  await page.mouse.click(topLabel.x, topLabel.y)
+  await expect(batch(page)).toBeVisible()
+  const twelve = await batchLines(page)
+  expect(twelve[1]).toBe("中文维度名称 45")
+  await commitLines(page, [twelve[1], twelve[0], ...twelve.slice(2)])
+  await checkVertex(page, 0, 45)
   await page.getByRole("combobox", { name: "网格层数" }).selectOption("5")
   await field(page, "显示数值").uncheck()
-  await button(page, "应用").click()
   await expect.poll(async () => selected(await scene(page))?.meta?.config).toMatchObject({
-    levels: 5, fill: "solid", color: "#087f5b", showValues: false,
+    levels: 5, showValues: false,
   })
   const styled = await scene(page)
   expect(member(styled, "label", 0).text).toBe("中文维度名称")
   expect(styled.elements.filter(el => el.meta?.role === "ring")).toHaveLength(5)
   expect(styled.elements.filter(el => el.meta?.role === "value")).toHaveLength(0)
+  await expect(panel(page)).toBeVisible()
 })
 
 test("3. 复制隔离、解组、独立移动文字、撤销恢复和保护条件", async ({ page, context }) => {
@@ -258,7 +332,8 @@ test("3. 复制隔离、解组、独立移动文字、撤销恢复和保护条�
   await expect(handle(page)).toBeVisible()
   const copy = selected(await scene(page))
   expect(copy.group).not.toBe(original.group)
-  await moveGroup(page, -225, 100)
+  // Keep the copy's top text clear of the original chart's upper-left label.
+  await moveGroup(page, -225, -70)
   await dragVertex(page, 1, 40)
   await checkVertex(page, 1, 40)
   const s = await scene(page)
@@ -268,6 +343,7 @@ test("3. 复制隔离、解组、独立移动文字、撤销恢复和保护条�
   const from = labelCenter(s, 0)
   await page.keyboard.press("Control+Shift+g")
   await expect(handles(page)).toHaveCount(0)
+  await expect(panel(page)).toBeHidden()
   await page.mouse.click(290, 780)
   await drag(page, from, { x: from.x - 45, y: from.y - 35 })
   const moved = await scene(page)
@@ -276,6 +352,14 @@ test("3. 复制隔离、解组、独立移动文字、撤销恢复和保护条�
   await page.keyboard.press("Control+z")
   await expect.poll(async () => (await scene(page)).elements.find(el => el.id === label.id)?.x).toBe(label.x)
   await page.keyboard.press("Control+z")
+  // Excalidraw can record the blank click between ungrouping and moving the text
+  // as a selection-only change. In that case the 23 loose items are selected again.
+  await expect.poll(async () => polygons(await scene(page)).find(el => el.id === copy.id)?.selected).toBe(true)
+  const reselected = await scene(page)
+  if (!selected(reselected).group) {
+    expect(reselected.elements.filter(e => e.selected)).toHaveLength(s.elements.filter(e => e.selected).length)
+    await page.keyboard.press("Control+z")
+  }
   await expect.poll(async () => polygons(await scene(page)).find(el => el.id === copy.id)?.group).toBe(copy.group)
   await page.mouse.click(290, 780)
   await page.mouse.click(from.x, from.y)
@@ -284,10 +368,12 @@ test("3. 复制隔离、解组、独立移动文字、撤销恢复和保护条�
 
   await button(page, "只读").click()
   await expect(handles(page)).toHaveCount(0)
-  await expect(button(page, "增强工具")).toBeHidden()
+  await expect(panel(page)).toBeHidden()
+  await expect(tools(page)).toBeHidden()
   await button(page, "退出只读").click()
   await page.keyboard.press("Control+a")
   await expect(handles(page)).toHaveCount(0)
+  await expect(panel(page)).toBeHidden()
 
   const file = await exportFile(page)
   for (const scenario of ["普通分组", "损坏配置", "未知版本"]) {
@@ -310,7 +396,7 @@ test("3. 复制隔离、解组、独立移动文字、撤销恢复和保护条�
       await fresh.mouse.click(position.x, position.y)
       await expect.poll(async () => (await scene(fresh)).elements.filter(e => e.selected).length).toBeGreaterThan(1)
       await expect(handles(fresh)).toHaveCount(0)
-      await expect(button(fresh, "编辑雷达图")).toBeHidden()
+      await expect(panel(fresh)).toBeHidden()
       await fresh.close()
     })
   }
@@ -331,7 +417,9 @@ test("4. 本地重开、刷新、跨页面文件导入、原版画布和无关�
   await insert(page)
   await moveGroup(page, -230, 0)
   await insert(page)
-  await moveGroup(page, 230, 0)
+  await moveGroup(page, 185, 0)
+  // The second chart has moved under its stationary panel.
+  await movePanel(page, 185)
   await dragVertex(page, 1, 50)
   await checkVertex(page, 1, 50)
   const saved = await scene(page)
@@ -368,10 +456,12 @@ test("4. 本地重开、刷新、跨页面文件导入、原版画布和无关�
     await fresh.mouse.click(from.x, from.y)
     await expect.poll(async () => selected(await scene(fresh))?.id).toBe(selected(saved).id)
     if (plain) {
-      await expect(button(fresh, "增强工具")).toHaveCount(0)
+      await expect(tools(fresh)).toHaveCount(0)
       await expect(handles(fresh)).toHaveCount(0)
+      await expect(panel(fresh)).toBeHidden()
     } else {
       await expect(handle(fresh)).toBeVisible()
+      await expect(handle(fresh, 1)).toHaveAccessibleName("时效性 50")
       await dragVertex(fresh, 1, 35)
       await checkVertex(fresh, 1, 35)
       expect(polygons(await scene(fresh)).map(el => el.meta!.config!.dims[1].value)).toEqual([80, 35])
@@ -468,8 +558,8 @@ test("7. 组内编辑、锁定、旋转和成员缺失时隐藏控件并保留�
   }, group)
   await enterGroup(selected(s).group)
   await expect(handles(page)).toHaveCount(0)
-  await button(page, "增强工具").click()
-  await button(page, "雷达图").click()
+  await tools(page).click()
+  await page.getByRole("tabpanel").getByRole("button", { name: "雷达图", exact: true }).click()
   await expect(page.getByText("请先退出组内编辑，再插入图形")).toBeVisible()
   expect(polygons(await scene(page))).toHaveLength(1)
   await enterGroup(null)
@@ -477,7 +567,7 @@ test("7. 组内编辑、锁定、旋转和成员缺失时隐藏控件并保留�
   for (const patch of [{ locked: true }, { angle: Math.PI / 6 }]) {
     await remoteUpdate(page, [id], patch)
     await expect(handles(page)).toHaveCount(0)
-    await expect(button(page, "编辑雷达图")).toBeHidden()
+    await expect(panel(page)).toBeHidden()
     expect((await allRecords(page)).find(el => el.id === id)).toMatchObject(patch)
     await remoteUpdate(page, [id], { locked: false, angle: 0 })
     await expect(handles(page)).toHaveCount(6)
@@ -502,6 +592,1007 @@ test("8. 紧凑窗口加载原生示例，六组名称与数值都在工具栏�
   const target = view(s, { x: label.x + label.width / 2, y: label.y + label.height / 2 })
   await page.mouse.click(target.x, target.y)
   await expect(handles(page)).toHaveCount(6)
+  // The compact viewport has less room than the chart and panel combined.
+  await expect(batch(page)).toBeVisible()
+  await button(page, "关闭面板").click()
+  await expect(panel(page)).toBeHidden()
   await dragVertex(page, 1, 50)
   await checkVertex(page, 1, 50)
+})
+
+test("9. 面板内拖动即生效，直接保存输入值，刷新后图形与配置一致", async ({ page }) => {
+  const original = selected(await insert(page))
+  await expect(batch(page)).toBeVisible()
+  const reloadAndSelect = async () => {
+    await page.reload()
+    await ready(page)
+    const restored = await scene(page)
+    const label = restored.elements.find(el => el.meta?.role === "label" && el.meta.index === 0)!
+    const p = view(restored, { x: label.x + label.width / 2, y: label.y + label.height / 2 })
+    await page.mouse.click(p.x, p.y)
+    await expect(handles(page)).toHaveCount(6)
+    await expect(batch(page)).toBeVisible()
+    expect(selected(await scene(page)).id).toBe(original.id)
+  }
+  await dragVertex(page, 1, 50)
+  await checkVertex(page, 1, 50)
+  expect((await batchLines(page))[1]).toBe("时效性 50")
+  await button(page, "本地保存").click()
+  await reloadAndSelect()
+  await checkVertex(page, 1, 50)
+
+  await batch(page).fill((await batch(page).inputValue()).replace("时效性 50", "响应时间 37"))
+  // Do not press Enter, blur manually or close the panel before saving.
+  await button(page, "本地保存").click()
+  await reloadAndSelect()
+  await checkVertex(page, 1, 37)
+  const saved = await scene(page)
+  expect(member(saved, "label", 1).text).toBe("响应时间")
+  expect(selected(saved).meta!.config!.dims[1]).toEqual({ name: "响应时间", value: 37 })
+
+  await dragVertex(page, 1, 72)
+  await checkVertex(page, 1, 72)
+  expect((await batchLines(page))[1]).toBe("响应时间 72")
+  await page.keyboard.press("Control+z")
+  await checkVertex(page, 1, 37)
+})
+
+test("10. 不同窗口尺寸和画布缩放下新建的雷达图半径均为 164，文字均为 20", async ({ page }) => {
+  function checkSize(s: Scene) {
+    const members = s.elements.filter(el => el.group === selected(s).group)
+    const axes = members.filter(el => el.meta?.role === "axis")
+    expect(axes).toHaveLength(6)
+    for (const { points: [c, e] } of axes) {
+      expect(Math.hypot(e.x - c.x, e.y - c.y)).toBeCloseTo(164, 6)
+      expect(view(s, c).x).toBeCloseTo(s.offsetLeft + s.width / 2, 1)
+      expect(view(s, c).y).toBeCloseTo(s.offsetTop + s.height / 2, 1)
+    }
+    const texts = members.filter(el => el.type === "text")
+    expect(texts).toHaveLength(12)
+    expect(texts.every(el => el.fontSize === 20)).toBe(true)
+  }
+
+  const initial = await insert(page)
+  checkSize(initial)
+  await page.mouse.move(400, 450)
+  await page.keyboard.down("Control")
+  await page.mouse.wheel(0, 125)
+  await page.keyboard.up("Control")
+  await expect.poll(async () => (await scene(page)).zoom).toBeLessThan(initial.zoom)
+  const zoomed = await insert(page)
+  expect(zoomed.zoom).toBeLessThan(initial.zoom)
+  checkSize(zoomed)
+
+  await page.setViewportSize({ width: 651, height: 523 })
+  await expect.poll(async () => (await scene(page)).width).toBe(651)
+  const compact = await insert(page)
+  expect(compact.height).toBe(523)
+  checkSize(compact)
+})
+
+test("11. 原生左侧样式修改后仍可拖动，图元样式逐项保留", async ({ page }) => {
+  const initial = await insert(page)
+  const inspector = page.getByRole("region", { name: "选定形状操作" })
+  // The native region has zero height. Its positioned controls are visible.
+  await expect(inspector.getByRole("button", { name: "#e03131", exact: true })).toBeVisible()
+  await expect(inspector.getByRole("button", { name: "交叉线条", exact: true })).toBeVisible()
+  await expect(batch(page)).toBeVisible()
+  await expect(panel(page).getByText(/颜色|填充|配色/)).toHaveCount(0)
+  await expect(panel(page).getByLabel(/颜色|填充|配色/)).toHaveCount(0)
+  await expect(panel(page).locator('input[type="color"]')).toHaveCount(0)
+  await expect(panel(page).getByRole("combobox")).toHaveCount(1)
+  await expect(field(page, "网格层数")).toHaveValue("4")
+  await expect(field(page, "显示数值")).toBeChecked()
+
+  // Read native element fields, not the toolbar's selected CSS classes. Excalidraw
+  // writes some nominally line-only properties (including roundness) to text too.
+  const readStyles = async () => (await allRecords(page)).filter(el => !el.isDeleted).map(el => ({
+    id: el.id, type: el.type, strokeColor: el.strokeColor, backgroundColor: el.backgroundColor,
+    fillStyle: el.fillStyle, strokeWidth: el.strokeWidth, strokeStyle: el.strokeStyle,
+    roundness: el.roundness, roughness: el.roughness, seed: el.seed, opacity: el.opacity,
+    ...(el.type === "text" ? {
+      fontFamily: el.fontFamily, lineHeight: el.lineHeight, fontSize: el.fontSize, textAlign: el.textAlign,
+    } : {}),
+  }))
+  const clickButton = (name: string) => () => inspector.getByRole("button", { name, exact: true }).click()
+  const clickOption = (name: string) => () => inspector.getByTitle(name, { exact: true }).click()
+  const change = async (name: string, action: () => Promise<void>, fields: object, textOnly = false) => {
+    await test.step(name, async () => {
+      const targets = (await readStyles()).filter(el => !textOnly || el.type === "text")
+      await action()
+      await expect.poll(async () => (await readStyles()).filter(el => !textOnly || el.type === "text"))
+        .toMatchObject(targets.map(el => ({ id: el.id, ...fields })))
+      await expect(handles(page)).toHaveCount(6)
+      await expect(panel(page)).toBeVisible()
+    })
+  }
+  await change("描边", clickButton("#e03131"), { strokeColor: "#e03131" })
+  await test.step("原生背景仅填充数据区，网格保持透明", async () => {
+    await clickButton("#b2f2bb")()
+    const filled = initial.elements.filter(el => ["ring", "polygon"].includes(el.meta!.role))
+    await expect.poll(async () => (await readStyles()).filter(style => filled.some(el => el.id === style.id)))
+      .toMatchObject(filled.map(el => ({
+        id: el.id, backgroundColor: el.meta!.role === "polygon" ? "#b2f2bb" : "transparent",
+      })))
+    await expect(handles(page)).toHaveCount(6)
+  })
+  await change("填充", clickButton("交叉线条"), { fillStyle: "cross-hatch" })
+  await change("描边宽度", clickOption("粗"), { strokeWidth: 2 })
+  await change("边框样式", clickOption("虚线"), { strokeStyle: "dashed" })
+  await test.step("圆润只替换网格，保留描边、填充和直线能力图", async () => {
+    await clickOption("圆润")()
+    await expect.poll(async () => (await readStyles()).filter(e => e.type === "ellipse")).toHaveLength(4)
+    const styles = await readStyles()
+    for (const ring of styles.filter(e => e.type === "ellipse")) {
+      expect(ring).toMatchObject({ strokeColor: "#e03131", backgroundColor: "transparent", strokeStyle: "dashed" })
+    }
+    expect(styles.find(e => e.id === selected(initial).id)).toMatchObject({
+      type: "line", roundness: null, backgroundColor: "#b2f2bb", fillStyle: "cross-hatch",
+    })
+    expect(selected(await scene(page)).points).toEqual(selected(initial).points)
+  })
+  await change("线条风格", clickOption("漫画家"), { roughness: 2 })
+  await change("字体", clickButton("Normal"), { fontFamily: 6, lineHeight: 1.35 }, true)
+  await change("字体大小", clickOption("大"), { fontSize: 28 }, true)
+  await change("文本对齐", clickOption("居中"), { textAlign: "center" }, true)
+  await change("透明度", () => inspector.getByRole("slider").press("ArrowLeft"), { opacity: 90 })
+  const styled = await readStyles()
+  await dragVertex(page, 1, 50)
+  await checkVertex(page, 1, 50)
+  expect(await readStyles()).toEqual(styled)
+  await expect(handles(page)).toHaveCount(6)
+})
+
+test("12. 独立图标入口兼容未接入侧栏的画布", async ({ page }) => {
+  await page.goto("/?floating=1&e2e=1")
+  await ready(page)
+  await expect(button(page, "增强工具")).toBeVisible()
+  await insert(page, true)
+  await dragVertex(page, 1, 50)
+  await checkVertex(page, 1, 50)
+  await expect(batch(page)).toBeVisible()
+  expect((await batchLines(page))[1]).toBe("时效性 50")
+  await tools(page).click()
+  await expect(button(page, "雷达图")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(button(page, "雷达图")).toBeHidden()
+  await expect(panel(page)).toBeVisible()
+  await button(page, "关闭面板").click()
+  await expect(panel(page)).toBeHidden()
+})
+
+test("13. 原生大号文字避开轴端，单步撤销、重做恢复相应尺寸和位置", async ({ page }) => {
+  const initial = await insert(page)
+  const layout = (s: Scene) => s.elements.filter(e => e.type === "text").map(e => ({
+    id: e.id, size: e.fontSize,
+    bounds: [e.x, e.y, e.width, e.height].map(n => Math.round(n * 100) / 100),
+  }))
+  const original = layout(initial)
+  expect(original).toHaveLength(12)
+  await page.getByRole("region", { name: "选定形状操作" }).getByTitle("大", { exact: true }).click()
+  await expect.poll(async () => layout(await scene(page)).map(e => e.size)).toEqual(Array(12).fill(28))
+  await expect(handles(page)).toHaveCount(6)
+  // Compare every text box with every axis end. The chart must reflow as
+  // soon as the inspector changes the font, before a vertex is dragged.
+  await expect.poll(async () => {
+    const s = await scene(page)
+    const ends = s.elements.filter(e => e.meta?.role === "axis").map(e => e.points[1])
+    return s.elements.filter(e => e.type === "text" && ends.some(p =>
+      p.x >= e.x && p.x <= e.x + e.width && p.y >= e.y && p.y <= e.y + e.height)).map(e => e.text)
+  }).toEqual([])
+  const enlarged = layout(await scene(page))
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => layout(await scene(page))).toEqual(original)
+  await page.keyboard.press("Control+Shift+z")
+  await expect.poll(async () => layout(await scene(page))).toEqual(enlarged)
+  await expect(handles(page)).toHaveCount(6)
+})
+
+test("14. 三个 40 字中文名称调整字号、显隐数值与字体后仍可拖动", async ({ page }) => {
+  await insert(page)
+  await expect(batch(page)).toBeVisible()
+  const names = ["预测能力", "资源效率", "综合评价"].map(name => name.repeat(10))
+  for (const [i, name] of names.entries()) {
+    const lines = await batchLines(page)
+    lines[i] = name + " " + lines[i].split(" ").at(-1)
+    await commitLines(page, lines)
+    await expect.poll(async () => member(await scene(page), "label", i)?.text).toBe(name)
+  }
+  const inspector = page.getByRole("region", { name: "选定形状操作" })
+  const sizes = [["加大", 36], ["小", 16], ["中", 20], ["大", 28], ["中", 20]] as const
+  for (const [title, size] of sizes) {
+    await inspector.getByTitle(title, { exact: true }).click()
+    await expect.poll(async () => (await scene(page)).elements.filter(e => e.type === "text")
+      .map(e => e.fontSize)).toEqual(Array(12).fill(size))
+    await expect(handles(page)).toHaveCount(6)
+  }
+  await field(page, "显示数值").uncheck()
+  await expect.poll(async () => (await scene(page)).elements.filter(e => e.meta?.role === "value")).toHaveLength(0)
+  await expect(handles(page)).toHaveCount(6)
+  await field(page, "显示数值").check()
+  await expect.poll(async () => (await scene(page)).elements.filter(e => e.meta?.role === "value")).toHaveLength(6)
+  await button(page, "关闭面板").click()
+  await inspector.getByRole("button", { name: "Normal", exact: true }).click()
+  await expect.poll(async () => (await allRecords(page))
+    .filter(e => !e.isDeleted && e.type === "text" && e.fontFamily === 6)).toHaveLength(12)
+  await expect(handles(page)).toHaveCount(6)
+  await dragVertex(page, 1, 45)
+  await checkVertex(page, 1, 45)
+  const final = await scene(page)
+  expect(names.map((_, i) => member(final, "label", i).text)).toEqual(names)
+})
+
+test("15. 图上切换选择，直接编辑维度文本，临时让位原生侧栏", async ({ page }) => {
+  await expect(panel(page)).toBeHidden()
+  await insert(page)
+  await moveGroup(page, -215, 0)
+  await expect(batch(page)).toBeVisible()
+  await batch(page).fill((await batch(page).inputValue()).replace("时效性 80", "响应时间 44"))
+  await batch(page).press("Control+Enter")
+  await checkVertex(page, 1, 44)
+  const left = await scene(page)
+  const leftPoint = labelCenter(left, 0)
+
+  await insert(page)
+  await moveGroup(page, 170, 0)
+  const right = await scene(page)
+  const rightPoint = labelCenter(right, 0)
+  const verifySelection = async (chart: Scene, name: string, value: number) => {
+    await expect.poll(async () => selected(await scene(page))?.id).toBe(selected(chart).id)
+    await expect(handle(page, 1)).toHaveAccessibleName(name + " " + value)
+    await expect(batch(page)).toBeVisible()
+    expect((await batchLines(page))[1]).toBe(name + " " + value)
+    await expect(button(page, "编辑数据")).toHaveCount(0)
+    await checkVertex(page, 1, value)
+  }
+  await verifySelection(right, "时效性", 80)
+  await button(page, "关闭面板").click()
+  await page.mouse.click(leftPoint.x, leftPoint.y)
+  await verifySelection(left, "响应时间", 44)
+  await button(page, "关闭面板").click()
+  await page.mouse.click(rightPoint.x, rightPoint.y)
+  await verifySelection(right, "时效性", 80)
+
+  const toggleSidebar = async () => {
+    await tools(page).click()
+    await expect(page.getByRole("tabpanel")).toBeVisible()
+    await expect(panel(page)).toBeHidden()
+    await button(page, "关闭").click()
+    await expect(page.getByRole("tabpanel")).toBeHidden()
+  }
+  await toggleSidebar()
+  await verifySelection(right, "时效性", 80)
+
+  await button(page, "关闭面板").click()
+  await expect(panel(page)).toBeHidden()
+  await dragVertex(page, 1, 66)
+  await checkVertex(page, 1, 66)
+  await expect(panel(page)).toBeHidden()
+  await toggleSidebar()
+  await expect(panel(page)).toBeHidden()
+  await page.mouse.click(300, 760)
+  await expect(handles(page)).toHaveCount(0)
+  await expect(panel(page)).toBeHidden()
+  await page.mouse.click(rightPoint.x, rightPoint.y)
+  await verifySelection(right, "时效性", 66)
+  await button(page, "关闭面板").click()
+  await page.mouse.click(leftPoint.x, leftPoint.y)
+  await verifySelection(left, "响应时间", 44)
+})
+
+async function textPoint(page: Page, role: "label" | "value", index: number) {
+  const s = await scene(page)
+  const e = member(s, role, index)
+  return view(s, { x: e.x + e.width / 2, y: e.y + e.height / 2 })
+}
+
+test("16. 原位中文输入、Tab、无效值、预览和取消，拖动文字仍能移动组", async ({ page }) => {
+  await insert(page)
+  const point = await textPoint(page, "label", 1)
+  await page.mouse.click(point.x, point.y)
+  const name = page.getByLabel("原位修改名称 2", { exact: true })
+  const value = page.getByLabel("原位修改数值 2", { exact: true })
+  await expect(name).toBeFocused()
+  expect(await page.evaluate(() => !!(window as TestWindow).__draw!.getAppState().editingTextElement)).toBe(false)
+  await name.fill("优先工单平均响应时长")
+  await expect(name).toHaveCSS("text-align", "right")
+  const box = (await name.boundingBox())!
+  const s = await scene(page)
+  expect(box.x).toBeGreaterThan(view(s, axisPoint(s, 1, 100)).x)
+  expect(member(s, "label", 1).text).toBe("时效性")
+  await name.press("Tab")
+  await expect(value).toBeFocused()
+  await value.fill("101")
+  await expect(value).toHaveAttribute("aria-invalid", "true")
+  // A wide name can extend past the fixed panel. The focused inline input
+  // stays in front, and the panel can be dragged to reveal the native text.
+  const editing = (await value.boundingBox())!
+  expect(await value.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el
+  })).toBe(true)
+  await value.press("Enter")
+  await checkVertex(page, 1, 80)
+  await movePanel(page, 170)
+  expect((await panel(page).boundingBox())!.x).toBeGreaterThan(editing.x + editing.width)
+  const p = await textPoint(page, "value", 1)
+  await page.mouse.click(p.x, p.y)
+  await value.fill("28")
+  await expect(handle(page, 1)).toHaveAccessibleName("优先工单平均响应时长 28")
+  await checkVertex(page, 1, 80)
+  await value.press("Escape")
+  await checkVertex(page, 1, 80)
+  await page.mouse.click(p.x, p.y)
+  await value.fill("56")
+  await value.press("Enter")
+  await checkVertex(page, 1, 56)
+  await page.keyboard.press("Control+z")
+  await checkVertex(page, 1, 80)
+  await moveGroup(page, 40, 25)
+  await expect(name).toHaveCount(0)
+  await expect(panel(page)).toBeVisible()
+})
+
+test("17. 面板追加维度，图上自动选中新名称，悬停删除和撤销", async ({ page }) => {
+  await insert(page)
+  const remove = page.getByTestId("radar-remove-axis")
+  await expect(page.getByTestId("radar-add-axis")).toHaveCount(0)
+  await panel(page).getByRole("button", { name: "添加维度" }).click()
+  const name = page.getByLabel("原位修改名称 7", { exact: true })
+  await expect(name).toBeFocused()
+  await expect(handles(page)).toHaveCount(7)
+  await name.press("Escape")
+  await page.keyboard.press("Control+z")
+  await expect(handles(page)).toHaveCount(6)
+  await checkVertex(page, 1, 80)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(handles(page)).toHaveCount(7)
+  await checkVertex(page, 6, 50)
+  await checkVertex(page, 1, 80)
+  const p = await textPoint(page, "label", 6)
+  await page.mouse.move(p.x, p.y)
+  await expect(remove).toHaveAccessibleName("删除「维度 7」维度")
+  const b = (await remove.boundingBox())!
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 20 })
+  await remove.click()
+  await checkVertex(page, 1, 80)
+  await expect(handles(page)).toHaveCount(6)
+  await page.keyboard.press("Control+z")
+  await expect(handles(page)).toHaveCount(7)
+  await checkVertex(page, 1, 80)
+  await checkVertex(page, 6, 50)
+})
+
+test("18. 选中即显示无标题操作，右键只保留原生菜单", async ({ page }) => {
+  await insert(page)
+  await expect(panel(page)).toHaveCSS("font-size", "12px")
+  await expect(panel(page).getByText(/雷达参数|圆形网格/)).toHaveCount(0)
+  await expect(batch(page)).toBeVisible()
+  await expect(panel(page).getByRole("button", { name: /批量编辑/ })).toHaveCount(0)
+  await expect(panel(page).getByText("每行一项，名称和数值用空格分隔")).toHaveCount(0)
+  await expect(field(page, "网格层数")).toBeVisible()
+  await expect(field(page, "显示数值")).toBeChecked()
+  const editor = (await batch(page).boundingBox())!
+  const card = (await panel(page).boundingBox())!
+  expect(card.y + card.height - editor.y - editor.height).toBeLessThan(16)
+  const p = await textPoint(page, "label", 1)
+  await page.mouse.click(p.x, p.y, { button: "right" })
+  await expect(page.getByText("解除编组", { exact: true })).toBeVisible()
+  await expect(page.getByRole("group", { name: "雷达图操作" })).toHaveCount(0)
+  await page.getByText("复制", { exact: true }).click()
+  await expect.poll(async () => polygons(await scene(page)).length).toBe(2)
+  await expect(panel(page)).toBeVisible()
+  await page.mouse.click(1260, 695)
+  await expect(panel(page)).toBeHidden()
+})
+
+test("19. 原生边角切换圆形与多边形网格，能力图始终直线闭合，逐步撤销重做、拖动和文件往返", async ({ page }) => {
+  const initial = await insert(page)
+  const corners = (name: string) => page.getByRole("region", { name: "选定形状操作" })
+    .getByTitle(name, { exact: true }).click()
+  const stableIds = (s: Scene) => s.elements.filter(e => e.meta!.role !== "ring").map(e => e.id)
+  const verify = async (circles: boolean) => {
+    await expect(handles(page)).toHaveCount(6)
+    await expect.poll(async () => (await scene(page)).elements.filter(e => e.type === "ellipse"))
+      .toHaveLength(circles ? 4 : 0)
+    const s = await scene(page)
+    const data = selected(s)
+    expect(data.meta!.config!.grid).toBe(circles ? "circle" : undefined)
+    expect(stableIds(s)).toEqual(stableIds(initial))
+    expect(s.elements).toHaveLength(23)
+    expect(s.elements.every(e => e.selected)).toBe(true)
+    expect(data.points).toHaveLength(7)
+    expect(data.points[0]).toEqual(data.points.at(-1))
+    const records = await allRecords(page)
+    expect(records.find(e => e.id === data.id)).toMatchObject({ type: "line", roundness: null })
+    expect(new Set(records.map(e => e.id)).size).toBe(records.length)
+    const center = member(s, "axis", 0).points[0]
+    for (let i = 0; i < 4; i++) {
+      const ring = member(s, "ring", i)
+      if (circles) {
+        expect(ring.type).toBe("ellipse")
+        expect(ring.width).toBeCloseTo(82 * (i + 1))
+        expect(ring.height).toBeCloseTo(ring.width)
+        expect(ring.x + ring.width / 2).toBeCloseTo(center.x)
+        expect(ring.y + ring.height / 2).toBeCloseTo(center.y)
+      } else {
+        expect(ring.type).toBe("line")
+        expect(ring.points).toHaveLength(7)
+        expect(ring.points[0]).toEqual(ring.points.at(-1))
+      }
+    }
+    for (let i = 0; i < 6; i++) await checkVertex(page, i, selected(s).meta!.config!.dims[i].value)
+  }
+  await corners("圆润")
+  await verify(true)
+  await page.keyboard.press("Control+z")
+  await verify(false)
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => (await scene(page)).elements).toHaveLength(0)
+  await page.keyboard.press("Control+Shift+z")
+  await verify(false)
+  await page.keyboard.press("Control+Shift+z")
+  await verify(true)
+  await dragVertex(page, 1, 50)
+  await checkVertex(page, 1, 50)
+  await corners("尖锐")
+  await verify(false)
+  await page.keyboard.press("Control+z")
+  await verify(true)
+  await page.keyboard.press("Control+Shift+z")
+  await verify(false)
+  await corners("圆润")
+  await verify(true)
+  const file = await exportFile(page)
+  await loadFile(page, file)
+  const s = await scene(page)
+  const e = s.elements.find(e => e.text === "准确率")!
+  const p = view(s, { x: e.x + e.width / 2, y: e.y + e.height / 2 })
+  await page.mouse.click(p.x, p.y)
+  await verify(true)
+  await checkVertex(page, 1, 50)
+  await dragVertex(page, 1, 71)
+  await checkVertex(page, 1, 71)
+  await corners("尖锐")
+  await verify(false)
+})
+
+test("20. 五维圆形网格仅显示五个手柄，零值重合、缩放和维度变化后仍可拖动", async ({ page }) => {
+  await insert(page)
+  await expect(batch(page)).toBeVisible()
+  await commitLines(page, (await batchLines(page)).slice(0, 5))
+  const inspector = page.getByRole("region", { name: "选定形状操作" })
+  await inspector.getByTitle("圆润", { exact: true }).click()
+  await expect(handles(page)).toHaveCount(5)
+  await expect.poll(async () => (await scene(page)).elements.filter(e => e.type === "ellipse")).toHaveLength(4)
+  expect(selected(await scene(page)).points).toHaveLength(6)
+  const right = await textPoint(page, "value", 1)
+  await page.mouse.move(right.x, right.y)
+  const remove = page.getByTestId("radar-remove-axis")
+  await expect(remove).toBeVisible()
+  const rect = (await remove.boundingBox())!
+  expect(rect.x + rect.width).toBeLessThan((await panel(page).boundingBox())!.x)
+  await dragVertex(page, 0, 0)
+  await dragVertex(page, 1, 0)
+  await checkVertex(page, 0, 0)
+  await checkVertex(page, 1, 0)
+  await commitLines(page, ["准确率 100", ...(await batchLines(page)).slice(1)])
+  await checkVertex(page, 0, 100)
+  await dragVertex(page, 1, 80)
+  await checkVertex(page, 1, 80)
+  await button(page, "关闭面板").click()
+  await moveGroup(page, -85, -12)
+  const before = await scene(page)
+  const group = before.elements.filter(e => e.group === selected(before).group)
+  const corner = view(before, {
+    x: Math.max(...group.flatMap(e => e.points.length ? e.points.map(p => p.x) : [e.x + e.width])),
+    y: Math.max(...group.flatMap(e => e.points.length ? e.points.map(p => p.y) : [e.y + e.height])),
+  })
+  await page.keyboard.down("Shift")
+  await drag(page, { x: corner.x + 4, y: corner.y + 4 }, { x: corner.x + 60, y: corner.y + 60 })
+  await page.keyboard.up("Shift")
+  await expect.poll(async () => selected(await scene(page))?.width).toBeGreaterThan(selected(before).width)
+  await dragVertex(page, 1, 50)
+  await checkVertex(page, 1, 50)
+  await expect(batch(page)).toBeVisible()
+  await commitLines(page, (await batchLines(page)).slice(0, 3))
+  await expect(handles(page)).toHaveCount(3)
+  await dragVertex(page, 2, 44)
+  await checkVertex(page, 2, 44)
+  await commitLines(page, [...await batchLines(page), ...Array.from({ length: 9 }, (_, i) => "维度 " + (i + 4) + " 50")])
+  await expect(handles(page)).toHaveCount(12)
+  await dragVertex(page, 11, 77)
+  await checkVertex(page, 11, 77)
+  expect((await scene(page)).elements.filter(e => e.type === "ellipse")).toHaveLength(4)
+  await inspector.getByTitle("尖锐", { exact: true }).click()
+  await expect.poll(async () => (await scene(page)).elements.filter(e => e.type === "ellipse")).toHaveLength(0)
+  expect(selected(await scene(page)).points).toHaveLength(13)
+  await checkVertex(page, 11, 77)
+})
+
+test("21. 文本批量改名、排序和增删一次提交，出错标出行，Esc 放弃预览", async ({ page }) => {
+  const original = await insert(page)
+  await expect(batch(page)).toBeVisible()
+  const input = batch(page)
+  await expect(input).not.toBeFocused()
+  const initialText = await input.inputValue()
+  await expect(input).toHaveAttribute("placeholder", "每行一项，名称和数值用空格分隔")
+  await expect(input).not.toHaveAttribute("title")
+  await input.clear()
+  await expect(panel(page).locator("textarea:placeholder-shown")).toHaveCount(1)
+  await expect(input).toHaveAttribute("aria-invalid", "false")
+  await expect(panel(page).getByRole("alert")).toHaveCount(0)
+  expect(selected(await scene(page))).toEqual(selected(original))
+  const text = "F1 分数\t100\n\n时效性\t0\n覆盖度\t77\n预测能力\t63"
+  await input.fill(text)
+  await expect(panel(page).locator("textarea:placeholder-shown")).toHaveCount(0)
+  await input.press("Control+End")
+  await input.press("Enter")
+  await expect(input).toHaveValue(text + "\n")
+  await expect(handles(page)).toHaveCount(4)
+  await expect(handle(page, 0)).toHaveAccessibleName("F1 分数 100")
+  expect(selected(await scene(page))).toEqual(selected(original))
+  await input.press("Escape")
+  await expect(input).toHaveValue(initialText)
+  await expect(handles(page)).toHaveCount(6)
+  await input.fill(text.replace("77", "101"))
+  await input.press("Control+Enter")
+  await expect(input).toBeFocused()
+  await expect(input).toHaveAttribute("aria-invalid", "true")
+  await expect(panel(page).getByRole("alert")).toContainText("第 4 行")
+  expect(selected(await scene(page))).toEqual(selected(original))
+  await input.fill(text)
+  await input.press("Control+Enter")
+  await expect(input).toHaveValue("F1 分数 100\n时效性 0\n覆盖度 77\n预测能力 63")
+  await checkVertex(page, 2, 77)
+  await page.keyboard.press("Control+z")
+  await expect(input).toHaveValue(initialText)
+  expect(selected(await scene(page))).toEqual(selected(original))
+  await page.keyboard.press("Control+Shift+z")
+  await expect(handles(page)).toHaveCount(4)
+  await checkVertex(page, 1, 0)
+  await checkVertex(page, 3, 63)
+})
+
+test("22. 圆润后改层数、批量减维再切回尖锐，可连续撤销至空白再完整重做", async ({ page }) => {
+  await insert(page)
+  const corners = (name: string) => page.getByRole("region", { name: "选定形状操作" })
+    .getByTitle(name, { exact: true }).click()
+  const verify = async (n: number, levels: number, circles: boolean) => {
+    await expect(handles(page)).toHaveCount(n)
+    await expect.poll(async () => {
+      const s = await scene(page)
+      const rings = s.elements.filter(e => e.meta?.role === "ring")
+      return [
+        s.elements.length, selected(s)?.points.length, rings.length,
+        rings.every(e => circles ? e.type === "ellipse" && e.width === e.height : e.points.length === n + 1),
+      ]
+    }).toEqual([levels + 3 * n + 1, n + 1, levels, true])
+  }
+  await corners("圆润")
+  await verify(6, 4, true)
+  await field(page, "网格层数").selectOption("6")
+  await verify(6, 6, true)
+  await expect(batch(page)).toBeVisible()
+  await commitLines(page, (await batchLines(page)).slice(0, 5))
+  await verify(5, 6, true)
+  await corners("尖锐")
+  await verify(5, 6, false)
+  const steps = [[6, 4, false], [6, 4, true], [6, 6, true], [5, 6, true], [5, 6, false]] as const
+  for (const [n, levels, circles] of steps.slice(0, -1).reverse()) {
+    await page.keyboard.press("Control+z")
+    await verify(n, levels, circles)
+  }
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => (await scene(page)).elements).toHaveLength(0)
+  for (const [n, levels, circles] of steps) {
+    await page.keyboard.press("Control+Shift+z")
+    await verify(n, levels, circles)
+  }
+  await dragVertex(page, 1, 50)
+  await checkVertex(page, 1, 50)
+})
+
+test("23. 点选外框内空白并保持整组，外框以外的选框留白不触发", async ({ page }) => {
+  const initial = await insert(page)
+  const center = member(initial, "axis", 0).points[0]
+  const at = (s: Scene, dx: number, dy: number) => view(s, { x: center.x + dx, y: center.y + dy })
+  const point = at(initial, 125, -35)
+  const original = await allRecords(page)
+  await page.mouse.click(360, 680)
+  await expect(handles(page)).toHaveCount(0)
+  await page.mouse.click(point.x, point.y)
+  await expect(handles(page)).toHaveCount(6)
+  await expect(batch(page)).toBeVisible()
+  await page.mouse.click(point.x, point.y)
+  await expect(handles(page)).toHaveCount(6)
+  expect((await scene(page)).elements.every(e => e.selected)).toBe(true)
+  expect(await allRecords(page)).toEqual(original)
+  await commitLines(page, (await batchLines(page)).slice(0, 3))
+  const gap = at(initial, -49, 132)
+  await page.mouse.click(gap.x, gap.y)
+  await expect(handles(page)).toHaveCount(0)
+  await page.mouse.click(gap.x, gap.y)
+  await expect(handles(page)).toHaveCount(0)
+  const label = labelCenter(initial, 0)
+  await page.mouse.click(label.x, label.y)
+  await expect(handles(page)).toHaveCount(3)
+  await page.getByTitle("圆润", { exact: true }).click()
+  await expect.poll(async () => (await scene(page)).elements.filter(e => e.type === "ellipse")).toHaveLength(4)
+  await page.mouse.click(360, 680)
+  await page.mouse.click(gap.x, gap.y)
+  await expect(handles(page)).toHaveCount(3)
+  const target = { x: gap.x - 71, y: gap.y - 29 }
+  await drag(page, gap, target)
+  await expect.poll(async () => member(await scene(page), "axis", 0).x).toBeCloseTo(center.x - 71, 0)
+  await page.mouse.move(720, 450)
+  await page.keyboard.down("Control")
+  await page.mouse.wheel(0, -50)
+  await page.keyboard.up("Control")
+  await expect.poll(async () => (await scene(page)).zoom).not.toBe(initial.zoom)
+  const moved = at(await scene(page), -49 - 71, 132 - 29)
+  await page.mouse.click(360, 680)
+  await expect(handles(page)).toHaveCount(0)
+  await page.mouse.click(moved.x, moved.y)
+  await expect(handles(page)).toHaveCount(3)
+  await dragVertex(page, 1, 51)
+  await page.keyboard.press("Control+z")
+  await checkVertex(page, 1, 80)
+})
+
+test("24. 快速双击四维圆图文字只改内容，双击图形保持整组，主动组内编辑仍可用", async ({ page }) => {
+  await insert(page)
+  await commitLines(page, (await batchLines(page)).slice(0, 4))
+  await field(page, "显示数值").uncheck()
+  await page.getByTitle("圆润", { exact: true }).click()
+  const groupState = () => page.evaluate(() => {
+    const state = (window as TestWindow).__draw!.getAppState()
+    return [Object.keys(state.selectedElementIds).length, !!state.editingGroupId, !!state.editingTextElement]
+  })
+  const p = await textPoint(page, "label", 0)
+  const input = page.getByLabel("原位修改名称 1", { exact: true })
+  for (const selectedFirst of [false, true, false]) {
+    if (!selectedFirst) await page.mouse.click(360, 680)
+    await page.mouse.dblclick(p.x, p.y)
+    await expect(input).toBeFocused()
+    expect(await groupState()).toEqual([13, false, false])
+    await input.press("Escape")
+  }
+  await page.mouse.click(360, 680)
+  await page.mouse.dblclick(p.x, p.y)
+  await input.fill("命中率")
+  await input.press("Enter")
+  await expect(handle(page, 0)).toHaveAccessibleName("命中率 90")
+  const chart = await scene(page)
+  const center = member(chart, "axis", 0).points[0]
+  for (const dx of [30, 130]) {
+    const q = view(chart, { x: center.x + dx, y: center.y - 30 })
+    await page.mouse.click(360, 680)
+    await page.mouse.dblclick(q.x, q.y)
+    await expect(handles(page)).toHaveCount(4)
+    expect(await groupState()).toEqual([13, false, false])
+  }
+  await field(page, "显示数值").check()
+  const number = await textPoint(page, "value", 1)
+  await page.mouse.click(360, 680)
+  await page.mouse.dblclick(number.x, number.y)
+  const value = page.getByLabel("原位修改数值 2", { exact: true })
+  await expect(value).toBeFocused()
+  await value.fill("36")
+  await value.press("Enter")
+  await checkVertex(page, 1, 36)
+  expect(await groupState()).toEqual([17, false, false])
+  await moveGroup(page, -40, 22)
+  const after = await scene(page)
+  for (const role of ["label", "axis"]) {
+    expect(member(after, role, 1).x).toBeCloseTo(member(chart, role, 1).x - 40, 0)
+  }
+  const point = await textPoint(page, "label", 0)
+  await page.keyboard.down("Control")
+  await page.mouse.click(point.x, point.y)
+  await page.keyboard.up("Control")
+  await expect(handles(page)).toHaveCount(0)
+  expect(await groupState()).toEqual([1, true, false])
+})
+
+test("25. 黑框内空白不抢框选、只读、原生工具和其他图形的点击", async ({ page }) => {
+  const s = await insert(page)
+  const c = member(s, "axis", 0).points[0]
+  const p = view(s, { x: c.x + 125, y: c.y - 35 })
+  await page.mouse.click(360, 680)
+  await drag(page, p, { x: p.x + 9, y: p.y + 16 })
+  await expect(handles(page)).toHaveCount(0)
+  await page.keyboard.down("Shift")
+  await page.mouse.click(p.x, p.y)
+  await page.keyboard.up("Shift")
+  await expect(handles(page)).toHaveCount(0)
+  await button(page, "只读").click()
+  await page.mouse.click(p.x, p.y)
+  await button(page, "退出只读").click()
+  await expect(handles(page)).toHaveCount(0)
+  await page.keyboard.press("r")
+  await drag(page, p, { x: p.x + 70, y: p.y + 55 })
+  await page.keyboard.press("Escape")
+  await page.mouse.click(360, 680)
+  await page.mouse.click(p.x, p.y + 15)
+  const active = (await scene(page)).elements.filter(e => e.selected)
+  expect(active.map(e => e.type)).toEqual(["rectangle"])
+  await expect(handles(page)).toHaveCount(0)
+})
+
+test("26. 面板位置在同一次选择中固定，拖动可取消，重选自动定位", async ({ page }) => {
+  const original = await insert(page)
+  const pos = async () => {
+    const rect = (await panel(page).boundingBox())!
+    return { x: rect.x, y: rect.y }
+  }
+  const start = await pos()
+  const right = Math.max(...original.elements.filter(e => e.type === "text").map(e => e.x + e.width))
+  const gap = start.x - view(original, { x: right, y: 0 }).x
+  expect(gap).toBeGreaterThan(20)
+  expect(gap).toBeLessThan(26)
+  const lines = await batchLines(page)
+  await commitLines(page, lines.map(line => line.replace("时效性", "平均响应时间")))
+  expect(await pos()).toEqual(start)
+  await commitLines(page, lines)
+  const grip = button(page, "移动面板")
+  await grip.hover()
+  await expect(grip.locator("svg")).toHaveCount(0)
+  await expect(grip).toHaveCSS("cursor", "grab")
+  const gripBox = (await grip.boundingBox())!
+  const from = { x: gripBox.x + 30, y: gripBox.y + 16 }
+  const to = { x: from.x - 95, y: from.y + 120 }
+  const before = await allRecords(page)
+  await drag(page, from, to)
+  const manual = { x: start.x - 95, y: start.y + 120 }
+  expect(await pos()).toEqual(manual)
+  await page.mouse.move(to.x, to.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x, from.y, { steps: 6 })
+  await page.keyboard.press("Escape")
+  await page.mouse.up()
+  expect(await pos()).toEqual(manual)
+  expect(await allRecords(page)).toEqual(before)
+  await button(page, "添加维度").click()
+  await page.getByLabel("原位修改名称 7").press("Escape")
+  expect(await pos()).toEqual(manual)
+  await commitLines(page, lines)
+  await moveGroup(page, -96, 12)
+  expect(await pos()).toEqual(manual)
+  const moved = await scene(page)
+  expect(selected(moved).id).toBe(selected(original).id)
+  const point = labelCenter(moved, 0)
+  await page.mouse.click(360, 680)
+  await expect(panel(page)).toBeHidden()
+  await page.mouse.click(point.x, point.y)
+  await expect(panel(page)).toBeVisible()
+  const reset = await pos()
+  expect(reset.x).toBeCloseTo(start.x - 96, 0)
+  expect(reset.y).toBeCloseTo(start.y + 12, 0)
+  await grip.press("ArrowDown")
+  expect(await pos()).toEqual({ ...reset, y: reset.y + 4 })
+})
+
+test("27. Esc 不单独关闭雷达面板，文本输入和拖动中只取消本次操作", async ({ page }) => {
+  await insert(page)
+  const bothVisible = async () => {
+    await expect(page.getByTitle("圆润", { exact: true })).toBeVisible()
+    await expect(panel(page)).toBeVisible()
+    await expect(handles(page)).toHaveCount(6)
+  }
+  await page.keyboard.press("Escape")
+  await bothVisible()
+  const input = batch(page)
+  const text = await input.inputValue()
+  await input.fill(text.replace("时效性 80", "时效性 35"))
+  await input.press("Escape")
+  await expect(input).toHaveValue(text)
+  await bothVisible()
+  await dragVertex(page, 1, 60, "Escape")
+  await checkVertex(page, 1, 80)
+  await bothVisible()
+  await page.keyboard.press("Escape")
+  await bothVisible()
+  await button(page, "关闭面板").click()
+  await expect(panel(page)).toBeHidden()
+})
+
+test("28. 面板和文本框始终保留十二行，增删、校验错误、改名和显隐时边界固定", async ({ page }) => {
+  await insert(page)
+  const text = batch(page)
+  const boxes = async () => [await panel(page).boundingBox(), await text.boundingBox()]
+  const initial = await boxes()
+  const six = await batchLines(page)
+  await expect(text).toHaveAttribute("rows", "12")
+  await expect(text).toHaveCSS("resize", "none")
+  await commitLines(page, six.slice(0, 3))
+  expect(await boxes()).toEqual(initial)
+  await text.fill("甲 5\n乙 101\n丙 6")
+  await expect(panel(page).getByRole("alert")).toContainText("第 2 行")
+  expect(await boxes()).toEqual(initial)
+  await text.clear()
+  expect(await boxes()).toEqual(initial)
+  const full = [...six, ...Array.from({ length: 6 }, (_, i) => "测试维度 " + i + " 50")]
+  await commitLines(page, full)
+  expect(await boxes()).toEqual(initial)
+  expect(await text.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true)
+  await expect(button(page, "添加维度")).toBeDisabled()
+  await field(page, "显示数值").uncheck()
+  await field(page, "网格层数").selectOption("8")
+  await commitLines(page, ["测试中文长名称 100", ...six])
+  expect(await boxes()).toEqual(initial)
+})
+
+test("29. 错误气泡贴着出错行，随滚动和面板位置避让，改对后消失", async ({ page }) => {
+  await insert(page)
+  const text = batch(page)
+  const tip = panel(page).getByRole("alert")
+  const lines = await batchLines(page)
+  const panelRect = (await panel(page).boundingBox())!
+  await text.fill("甲 20\n\n乙 123\n丙 70")
+  await expect(tip).toContainText("第 3 行")
+  await expect(tip).toHaveCSS("pointer-events", "none")
+  expect(await tip.getAttribute("id")).toEqual(await text.getAttribute("aria-describedby"))
+  const a = (await tip.boundingBox())!
+  const fieldRect = (await text.boundingBox())!
+  expect(a.x).toBeGreaterThan(panelRect.x + panelRect.width)
+  expect(Math.abs(a.y + a.height / 2 - fieldRect.y - 8 - 2.5 * 21)).toBeLessThan(2)
+  await text.fill([...lines, ...lines, "超限 50"].join("\n"))
+  await expect(tip).toContainText("第 13 行")
+  await text.press("Control+End")
+  const end = fieldRect.y + fieldRect.height
+  await expect.poll(async () => {
+    const b = (await tip.boundingBox())!
+    return b.y + b.height / 2
+  }).toBeGreaterThan(end - 30)
+  expect(await panel(page).boundingBox()).toEqual(panelRect)
+  const grip = (await button(page, "移动面板").boundingBox())!
+  const start = { x: grip.x + 10, y: grip.y + 10 }
+  await drag(page, start, { x: 310, y: start.y })
+  const moved = (await panel(page).boundingBox())!
+  const flipped = (await tip.boundingBox())!
+  expect(flipped.x + flipped.width).toBeLessThan(moved.x)
+  await text.fill(lines.join("\n"))
+  await expect(tip).toHaveCount(0)
+  expect(await panel(page).boundingBox()).toEqual(moved)
+  await page.setViewportSize({ width: 380, height: 390 })
+  await expect.poll(async () => (await scene(page)).width).toBe(380)
+  await text.fill("甲 20\n乙 123\n丙 70")
+  await expect(tip).toBeInViewport({ ratio: 1 })
+  await expect(tip).toHaveAttribute("data-side", "above")
+  await expect(button(page, "关闭面板")).toBeInViewport({ ratio: 1 })
+})
+
+test("30. 面板所有留白都能拖动，文本仍能选中，各个表单控件不误拖", async ({ page }) => {
+  await insert(page)
+  const card = panel(page)
+  const text = batch(page)
+  const first = (await card.boundingBox())!
+  const before = await allRecords(page)
+  const moveFrom = async (x: number, y: number, dx: number, dy: number) => {
+    const b = (await card.boundingBox())!
+    const from = { x: b.x + x, y: b.y + y }
+    await drag(page, from, { x: from.x + dx, y: from.y + dy })
+    expect(await card.boundingBox()).toEqual({ ...b, x: b.x + dx, y: b.y + dy })
+    await expect(field(page, "显示数值")).toBeChecked()
+  }
+  await moveFrom(118, 60, 90, -60)
+  await moveFrom(184, 102, -60, 25)
+  await moveFrom(6, 173, -90, 12)
+  await moveFrom(first.width - 6, 190, 60, 30)
+  await moveFrom(115, first.height - 6, 0, -7)
+  expect(await card.boundingBox()).toEqual(first)
+  expect(await allRecords(page)).toEqual(before)
+  const area = (await text.boundingBox())!
+  const from = { x: area.x + 11, y: area.y + 16 }
+  await drag(page, from, { x: from.x + 63, y: from.y + 22 })
+  expect(await text.evaluate(el => {
+    const input = el as HTMLTextAreaElement
+    return input.selectionEnd > input.selectionStart
+  })).toBe(true)
+  await text.press("Escape")
+  await card.getByText("显示数值", { exact: true }).click()
+  await expect(field(page, "显示数值")).not.toBeChecked()
+  await field(page, "显示数值").check()
+  await field(page, "网格层数").selectOption("5")
+  await button(page, "添加维度").click()
+  await page.getByLabel("原位修改名称 7").press("Escape")
+  expect(await card.boundingBox()).toEqual(first)
+  await button(page, "关闭面板").click()
+  await expect(card).toBeHidden()
+})
+
+test("31. 增强工具与原生更多工具在两种主题和窗口宽度下对齐，侧栏保留三个等宽图标", async ({ page }) => {
+  const metrics = async (name: RegExp) => {
+    const row = page.getByRole("button", { name })
+    await row.hover()
+    return row.evaluate(el => {
+      const s = getComputedStyle(el)
+      const r = el.getBoundingClientRect()
+      const icon = el.querySelector("svg")!.getBoundingClientRect()
+      return {
+        height: r.height, font: s.font, color: s.color, hover: s.backgroundColor,
+        padding: s.padding, margin: s.margin, gap: s.columnGap, corners: s.borderRadius,
+        icon: [icon.x - r.x, icon.y - r.y, icon.width, icon.height],
+      }
+    })
+  }
+  const more = button(page, "更多工具")
+  await more.click()
+  const normal = await metrics(/画框工具/)
+  await page.keyboard.press("Escape")
+  await tools(page).click()
+  const tabs = page.getByRole("tab")
+  await expect(tabs).toHaveCount(3)
+  const extension = page.getByRole("tab", { name: "增强工具" })
+  await expect(extension).toHaveText("")
+  expect((await extension.boundingBox())!.width).toBe((await tabs.first().boundingBox())!.width)
+  expect(await metrics(/^雷达图$/)).toEqual(normal)
+  await expect(button(page, "雷达图").locator("svg")).toHaveCount(1)
+  await page.goto("/?floating=1&e2e=1")
+  await ready(page)
+  for (const [width, theme] of [[1440, "light"], [2048, "dark"]] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(async () => (await scene(page)).width).toBe(width)
+    await page.evaluate(theme => (window as TestWindow).__draw!.updateScene({ appState: { theme } }), theme)
+    await more.click()
+    const native = await metrics(/画框工具/)
+    const original = (await page.getByRole("button", { name: /画框工具/ }).boundingBox())!
+    const trigger = (await more.boundingBox())!
+    await page.keyboard.press("Escape")
+    await tools(page).click()
+    const custom = (await tools(page).boundingBox())!
+    expect([custom.y, custom.width, custom.height]).toEqual([trigger.y, trigger.width, trigger.height])
+    expect(custom.x - trigger.x - trigger.width).toBe(16)
+    expect(await metrics(/^雷达图$/)).toEqual(native)
+    const item = (await button(page, "雷达图").boundingBox())!
+    expect(item.y - custom.y).toBe(original.y - trigger.y)
+    expect(item.x + item.width - custom.x).toBeCloseTo(original.x + original.width - trigger.x, 0)
+    await page.keyboard.press("Escape")
+    await expect(button(page, "雷达图")).toBeHidden()
+  }
+})
+
+test("32. 雷达控件和原生样式栏都取消 Ctrl 滚轮网页缩放，保留文本滚动和画布缩放", async ({ page }) => {
+  const start = await insert(page)
+  // Headless browsers may not apply page zoom. Check the real wheel event's
+  // final cancellation flag even when propagation stops before bubbling.
+  const events = await page.evaluateHandle(() => {
+    const seen: WheelEvent[] = []
+    window.addEventListener("wheel", event => seen.push(event), { capture: true, passive: true })
+    return seen
+  })
+  const wheel = async (ctrl = true) => {
+    const i = await events.evaluate(list => list.length)
+    if (ctrl) await page.keyboard.down("Control")
+    await page.mouse.wheel(0, 88)
+    if (ctrl) await page.keyboard.up("Control")
+    await expect.poll(() => events.evaluate((list, index) => {
+      const e = list[index]
+      return e && [e.ctrlKey, e.defaultPrevented]
+    }, i)).toEqual([ctrl, ctrl])
+  }
+  const text = batch(page)
+  for (const target of [page.getByTitle("圆润", { exact: true }), button(page, "移动面板"),
+    field(page, "网格层数"), text, handle(page, 2)]) {
+    await target.hover()
+    await wheel()
+    expect((await scene(page)).zoom).toBe(start.zoom)
+  }
+  await text.fill("测试 60\n".repeat(24))
+  await text.press("Control+Home")
+  await text.hover()
+  // Edge can leave a small nonzero scroll offset when revealing the caret.
+  const beforeWheel = await text.evaluate(el => el.scrollTop)
+  await wheel()
+  expect(await text.evaluate(el => el.scrollTop)).toBe(beforeWheel)
+  await wheel(false)
+  await expect.poll(() => text.evaluate(el => el.scrollTop)).toBeGreaterThan(beforeWheel)
+  await text.press("Escape")
+  const after = await scene(page)
+  expect([after.zoom, after.scrollX, after.scrollY]).toEqual([start.zoom, start.scrollX, start.scrollY])
+  expect(selected(after)).toEqual(selected(start))
+  await page.mouse.move(410, 600)
+  await wheel()
+  await expect.poll(async () => (await scene(page)).zoom).toBeLessThan(start.zoom)
 })

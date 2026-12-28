@@ -1,6 +1,6 @@
 import { convertToExcalidrawElements, FONT_FAMILY, newElementWith } from "@excalidraw/excalidraw"
 import type {
-  ExcalidrawElement as Element, ExcalidrawLinearElement as Line, TextAlign,
+  ExcalidrawElement as Element, ExcalidrawLinearElement as Line, TextAlign, ExcalidrawTextElement as Text,
 } from "@excalidraw/excalidraw/element/types"
 import { axisEnd, isRadarConfig, type Point, type RadarConfig } from "./model"
 
@@ -20,6 +20,11 @@ type Shape = {
   tag: Role
   strokeColor: string
 } & ({
+  type: "ellipse"
+  center: Point
+  radius: number
+  strokeWidth: number
+} | {
   type: "line"
   vertices: Point[]
   strokeWidth: number
@@ -28,26 +33,59 @@ type Shape = {
   anchor: Point
   text: string
   fontSize: number
+  fontFamily: Text["fontFamily"]
   textAlign: TextAlign
+  pairWidth: number
 })
 
 const key = (tag: Role) => tag.role === "polygon" ? "polygon" : tag.role + tag.index
 const metadata = (e: Element) => e.customData?.excalidrawExtensions
 
-function layout(config: RadarConfig, center: Point, radius: number): Shape[] {
+export const DEFAULT_RADIUS = 164
+
+function layout(config: RadarConfig, center: Point, radius: number,
+  parts = new Map<string, Element>(), reading = false): Shape[] {
   const { dims, levels, showValues, color } = config
   const shapes: Shape[] = []
   const vertex = (i: number, ratio = 1) => axisEnd(center, radius * ratio, i, dims.length)
   const ends = dims.map((_, i) => vertex(i))
-  const scale = radius / 164
+  const scale = radius / DEFAULT_RADIUS
+  function textPart(id: string) {
+    const e = parts.get(id)
+    return e?.type === "text" ? e : undefined
+  }
+  // Old drawings stacked values below labels. Their y separation scales with
+  // the chart, independently of font size changes made in the native inspector.
+  const label = textPart("label0")
+  const value = textPart("value0")
+  const stacked = label && (value ? value.y - label.y > 12 * scale :
+    Math.abs(label.fontSize - 18 * scale) < 0.01)
+  const uniformAlign = label && [...parts.values()].every(e =>
+    e.type !== "text" || e.textAlign === label.textAlign) ? label.textAlign : undefined
+  function metrics(id: string, text: string, base: Text | undefined, size: number) {
+    const current = textPart(id)
+    const ref = current ?? base
+    const fontFamily = ref?.fontFamily ?? FONT_FAMILY.Excalifont
+    const fontSize = ref?.fontSize ?? size * scale
+    const width = reading || current?.text === text ? current?.width ?? 0 :
+      convertToExcalidrawElements([{ type: "text", text, x: 0, y: 0, fontFamily, fontSize }])[0].width
+    const height = fontSize * (ref?.lineHeight ?? 1.25)
+    return { fontSize, fontFamily, width, height }
+  }
 
   for (let index = 0; index < levels; index++) {
     const outer = index + 1 === levels
-    const ring = dims.map((_, i) => vertex(i, (index + 1) / levels))
-    shapes.push({
-      type: "line", tag: { role: "ring", index }, vertices: [...ring, ring[0]],
+    const ratio = (index + 1) / levels
+    const style = {
+      tag: { role: "ring" as const, index },
       strokeColor: outer ? "#343a40" : "#ced4da", strokeWidth: outer ? 1.8 : 1,
-    })
+    }
+    if (config.grid === "circle") {
+      shapes.push({ ...style, type: "ellipse", center, radius: radius * ratio })
+    } else {
+      const ring = dims.map((_, i) => vertex(i, ratio))
+      shapes.push({ ...style, type: "line", vertices: [...ring, ring[0]] })
+    }
   }
   ends.forEach((end, index) => {
     shapes.push({
@@ -62,23 +100,34 @@ function layout(config: RadarConfig, center: Point, radius: number): Shape[] {
   })
 
   ends.forEach((end, index) => {
-    // Long names grow away from the chart. Reserve a second row for numbers.
     const side = Math.sign(end.x - center.x)
-    const textAlign = side === 0 ? "center" : side > 0 ? "left" : "right"
-    const x = end.x + side * 15 * scale
-    const gap = side === 0 ? (showValues ? 44 : 32) : 16
-    const y = end.y + (end.y - center.y) * gap / 164
-    shapes.push({
-      type: "text", tag: { role: "label", index }, text: dims[index].name, textAlign,
-      anchor: { x, y: showValues ? y - 12 * scale : y }, fontSize: 18 * scale,
-      strokeColor: "#212529",
-    })
-    if (showValues) {
+    const align = side === 0 ? "center" : side > 0 ? "left" : "right"
+    const name = dims[index].name
+    const number = String(dims[index].value)
+    const a = metrics("label" + index, name, label, stacked ? 18 : 20)
+    const b = metrics("value" + index, number, value ?? (stacked ? undefined : label), stacked ? 16 : 20)
+    const x = end.x + side * (stacked ? 15 : 10) * scale
+    const lineHeight = Math.max(a.height, showValues ? b.height : 0)
+    const verticalGap = stacked ? (showValues ? 44 : 32) * scale : 9 * scale + lineHeight / 2
+    const offset = side === 0 ? verticalGap : (stacked ? 16 : 11) * scale
+    const y = end.y + (end.y - center.y) * offset / radius
+    const inline = !stacked && showValues
+    const gap = 7 * scale
+    const pairWidth = inline ? a.width + gap + b.width : a.width
+    const left = side > 0 ? x : side < 0 ? x - pairWidth : x - pairWidth / 2
+    const anchorX = (leftEdge: number, width: number, align: TextAlign) =>
+      leftEdge + width * (align === "center" ? 0.5 : align === "right" ? 1 : 0)
+    function addText(role: "label" | "value", text: string, m: typeof a, dx: number, dy: number) {
+      const textAlign = uniformAlign ?? (inline ? role === "label" ? "right" : "left" : align)
+      const x0 = inline ? left + dx : x - (side > 0 ? 0 : side < 0 ? m.width : m.width / 2)
       shapes.push({
-        type: "text", tag: { role: "value", index }, text: String(dims[index].value), textAlign,
-        anchor: { x, y: y + 12 * scale }, fontSize: 16 * scale, strokeColor: color,
+        type: "text", tag: { role, index }, text, textAlign, fontFamily: m.fontFamily, fontSize: m.fontSize, pairWidth,
+        anchor: { x: anchorX(x0, m.width, textAlign), y: y + dy },
+        strokeColor: role === "value" ? color : "#212529",
       })
     }
+    addText("label", name, a, 0, stacked && showValues ? -12 * scale : 0)
+    if (showValues) addText("value", number, b, a.width + gap, stacked ? 12 * scale : 0)
   })
   return shapes
 }
@@ -86,7 +135,7 @@ function layout(config: RadarConfig, center: Point, radius: number): Shape[] {
 function fill(config: RadarConfig) {
   return config.fill === "none"
     ? { backgroundColor: "transparent", fillStyle: "hachure" as const }
-    : { backgroundColor: config.color, fillStyle: config.fill }
+    : { backgroundColor: config.fillColor ?? config.color, fillStyle: config.fill }
 }
 
 function size(vertices: Point[]) {
@@ -106,7 +155,14 @@ function materialize(shapes: Shape[], config: RadarConfig, groupId: string): Ele
     if (shape.type === "text") {
       return {
         ...shared, type: shape.type, ...shape.anchor, text: shape.text, textAlign: shape.textAlign,
-        fontSize: shape.fontSize, verticalAlign: "middle" as const, fontFamily: FONT_FAMILY.Excalifont,
+        fontSize: shape.fontSize, verticalAlign: "middle" as const, fontFamily: shape.fontFamily,
+      }
+    }
+    if (shape.type === "ellipse") {
+      const { center, radius } = shape
+      return {
+        ...shared, type: shape.type, x: center.x - radius, y: center.y - radius,
+        width: 2 * radius, height: 2 * radius, strokeWidth: shape.strokeWidth,
       }
     }
     const { x, y } = shape.vertices[0]
@@ -126,31 +182,38 @@ export function createRadar(config: RadarConfig, center: Point, radius: number, 
   return materialize(layout(config, center, radius), config, groupId)
 }
 
-function matches(e: Element, shape: Shape, config: RadarConfig, radius: number): boolean {
+// Styles are native, independently editable properties. Validate the structural
+// data and the live geometry, without comparing pigments, stroke or font to a theme.
+function matches(e: Element, shape: Shape, radius: number, reading = false, fontChange = false): boolean {
   const epsilon = Math.max(0.0001, radius * 0.00001)
-  if (e.strokeColor !== shape.strokeColor || !Number.isFinite(e.x) || !Number.isFinite(e.y) ||
-      !Number.isFinite(e.width) || !Number.isFinite(e.height)) {
-    return false
-  }
+  if (![e.x, e.y, e.width, e.height].every(Number.isFinite)) return false
   if (shape.type === "text") {
     if (e.type !== "text" || e.text !== shape.text || e.originalText !== shape.text ||
-        e.textAlign !== shape.textAlign || e.fontFamily !== FONT_FAMILY.Excalifont ||
         e.containerId || !e.autoResize || e.width <= 0 || e.height <= 0 ||
-        !Number.isFinite(e.fontSize)) return false
-    const x = e.x + e.width * (e.textAlign === "center" ? 0.5 : e.textAlign === "right" ? 1 : 0)
-    // Native font loading can remeasure glyph widths after the scene is restored.
-    return Math.abs(e.fontSize - shape.fontSize) <= 0.01 &&
-      Math.abs(x - shape.anchor.x) <= Math.max(1, shape.fontSize * 0.5) &&
-      Math.abs(e.y + e.height / 2 - shape.anchor.y) <= Math.max(1, shape.fontSize * 0.1)
+        !Number.isFinite(e.fontSize) || e.fontSize <= 0 || !Number.isFinite(e.lineHeight)) return false
+    // Native font changes keep one edge or the centre fixed. Allow the temporary
+    // offset until the pair is laid out again in the new metrics.
+    const x = e.x + e.width * (shape.textAlign === "center" ? 0.5 : shape.textAlign === "right" ? 1 : 0)
+    const dx = Math.abs(x - shape.anchor.x)
+    const dy = Math.abs(e.y + e.height / 2 - shape.anchor.y)
+    if (reading) {
+      // An XL → S transition can move a number by more than the width of its
+      // label. Only allow this latitude when typography has actually shifted.
+      return fontChange
+        ? dx <= Math.max(shape.pairWidth * 1.5, radius * 0.5) && dy <= Math.max(e.height, radius * 0.15)
+        : dx <= Math.max(e.fontSize * 0.5, 1) && dy <= Math.max(e.fontSize * 0.1, 1)
+    }
+    return e.textAlign === shape.textAlign && dx <= epsilon && dy <= epsilon
   }
-  if (e.type !== "line" || e.roughness !== config.roughness || e.roundness ||
-      !Array.isArray(e.points) || e.points.length !== shape.vertices.length) return false
+  if (shape.type === "ellipse") {
+    return e.type === "ellipse" && Math.abs(e.width - shape.radius * 2) <= epsilon &&
+      Math.abs(e.height - shape.radius * 2) <= epsilon &&
+      Math.abs(e.x + shape.radius - shape.center.x) <= epsilon &&
+      Math.abs(e.y + shape.radius - shape.center.y) <= epsilon
+  }
+  if (e.type !== "line" || !Array.isArray(e.points) || e.points.length !== shape.vertices.length) return false
   const bounds = size(shape.vertices)
   if (Math.abs(e.width - bounds.width) > epsilon || Math.abs(e.height - bounds.height) > epsilon) return false
-  if (shape.tag.role === "polygon") {
-    const style = fill(config)
-    if (e.backgroundColor !== style.backgroundColor || e.fillStyle !== style.fillStyle) return false
-  }
   return shape.vertices.every((p, i) => {
     const local = e.points[i]
     return Array.isArray(local) && Number.isFinite(local[0]) && Number.isFinite(local[1]) &&
@@ -158,7 +221,8 @@ function matches(e: Element, shape: Shape, config: RadarConfig, radius: number):
   })
 }
 
-export function recognizeRadar(elements: readonly Element[], groupId: string): Radar | null {
+export function recognizeRadar(elements: readonly Element[], groupId: string, reflow = false,
+  cornersChanged = false): Radar | null {
   if (!groupId) return null
   const members = elements.filter(e => !e.isDeleted && e.groupIds.includes(groupId))
   const parts = new Map<string, Element>()
@@ -174,53 +238,156 @@ export function recognizeRadar(elements: readonly Element[], groupId: string): R
   const polygon = parts.get("polygon")
   const config: unknown = polygon && metadata(polygon).config
   const axis = parts.get("axis0")
-  if (!isRadarConfig(config) || axis?.type !== "line" || !Array.isArray(axis.points)) return null
+  if (!isRadarConfig(config) || polygon?.type !== "line" || axis?.type !== "line" || !Array.isArray(axis.points)) return null
   // The first axis starts at the live center and points straight up. The other
   // vertices must all agree with that same translation and uniform scale.
   const center = { x: axis.x, y: axis.y }
   const dy = axis.points[1]?.[1]
   if (!Number.isFinite(dy) || dy >= 0 || !Number.isFinite(axis.x) || !Number.isFinite(axis.y)) return null
   const radius = -dy
-  const shapes = layout(config, center, radius)
+  // Undo can restore the previous polygon metadata before the grid changes.
+  // Accept the other complete grid only during a live native corner change.
+  const visual = { ...config }
+  if (cornersChanged) {
+    if (parts.get("ring0")?.type === "ellipse") visual.grid = "circle"
+    else delete visual.grid
+  }
+  const shapes = layout(visual, center, radius, parts, true)
   if (parts.size !== shapes.length) return null
+  const top = parts.get("label0")
+  const topShape = shapes.find(s => s.tag.role === "label" && s.tag.index === 0)
+  const fontChange = top?.type === "text" && topShape?.type === "text" &&
+    (top.fontFamily !== FONT_FAMILY.Excalifont ||
+      Math.abs(top.y + top.height / 2 - topShape.anchor.y) > 0.1 ||
+      Math.abs(top.fontSize - 20 * radius / DEFAULT_RADIUS) > 0.01)
   for (const shape of shapes) {
     const member = parts.get(key(shape.tag))
-    if (!member || !matches(member, shape, config, radius)) return null
+    if (!member || !matches(member, shape, radius, true, reflow || fontChange)) return null
   }
-  return { groupId, config, center, radius, members }
+  // The file can be edited by vanilla Excalidraw without this library. Resolve
+  // visual controls from the live polygon. Merely opening a file never edits it.
+  const color = /^#[a-f\d]{6}$/i.test(polygon.strokeColor) ? polygon.strokeColor : config.color
+  const live: RadarConfig = {
+    ...visual,
+    color,
+    fill: polygon.backgroundColor === "transparent" ? "none" : polygon.fillStyle,
+    roughness: polygon.roughness,
+  }
+  if (polygon.backgroundColor !== color && /^#[a-f\d]{6}$/i.test(polygon.backgroundColor)) {
+    live.fillColor = polygon.backgroundColor
+  } else delete live.fillColor
+  return { groupId, config: isRadarConfig(live) ? live : config, center, radius, members }
+}
+
+// A native unfilled outline has no hit area between its strokes. Use the
+// validated outer ring itself, never the rectangular bounds of the group.
+export function pickRadar(elements: readonly Element[], point: Point): Radar | null {
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const axis = elements[i]
+    const tag = metadata(axis)
+    if (axis.isDeleted || axis.type !== "line" || tag?.kind !== "radar" || tag.role !== "axis" ||
+        tag.index !== 0 || axis.groupIds.length !== 1) continue
+    // Axis zero starts at the centre and its height is the current radius.
+    const distance = Math.hypot(point.x - axis.x, point.y - axis.y)
+    if (distance > axis.height) continue
+    const radar = recognizeRadar(elements, axis.groupIds[0])
+    if (!radar || distance > radar.radius) continue
+    if (radar.config.grid === "circle") return radar
+    const ring = radar.members.find(e => metadata(e).role === "ring" &&
+      metadata(e).index === radar.config.levels - 1)
+    if (ring?.type !== "line") continue
+    // Vertices are clockwise in scene coordinates (y points down). A point
+    // in the convex polygon lies on the inner side of every directed edge.
+    const x = point.x - ring.x
+    const y = point.y - ring.y
+    if (ring.points.every(([ax, ay], i, vertices) => {
+      if (i === vertices.length - 1) return true
+      const [bx, by] = vertices[i + 1]
+      return (bx - ax) * (y - ay) >= (by - ay) * (x - ax) - 1e-8
+    })) return radar
+  }
+  return null
+}
+
+function nativeStyle(e: Element) {
+  return {
+    strokeColor: e.strokeColor, backgroundColor: e.backgroundColor, fillStyle: e.fillStyle,
+    strokeWidth: e.strokeWidth, strokeStyle: e.strokeStyle, roughness: e.roughness,
+    roundness: e.roundness, opacity: e.opacity,
+  }
 }
 
 function replace(previous: Element, next: Element): Element {
   const common = {
+    ...nativeStyle(next),
     x: next.x, y: next.y, width: next.width, height: next.height,
-    strokeColor: next.strokeColor, roughness: next.roughness,
     customData: { ...previous.customData, ...next.customData },
   }
   if (previous.type === "line" && next.type === "line") {
-    return newElementWith(previous, {
-      ...common, points: next.points, strokeWidth: next.strokeWidth,
-      backgroundColor: next.backgroundColor, fillStyle: next.fillStyle,
-    })
+    return newElementWith(previous, { ...common, points: next.points })
   }
+  if (previous.type === "ellipse" && next.type === "ellipse") return newElementWith(previous, common)
   if (previous.type === "text" && next.type === "text") {
     return newElementWith(previous, {
       ...common, text: next.text, originalText: next.originalText,
-      textAlign: next.textAlign, fontSize: next.fontSize,
+      textAlign: next.textAlign, fontSize: next.fontSize, fontFamily: next.fontFamily, lineHeight: next.lineHeight,
     })
   }
   throw new Error("Mismatched radar role")
 }
 
-export function updateRadar(elements: readonly Element[], radar: Radar, config: RadarConfig): Element[] {
+// An undoable native style toggle changes the kind of a ring. A given
+// circle can correspond to several polygons as dimensions or levels change.
+export type RingPairs = Map<string, Set<string>>
+
+export function updateRadar(elements: readonly Element[], radar: Radar, config: RadarConfig, nativeStyleChange = false,
+  pairs?: RingPairs): Element[] {
   if (!isRadarConfig(config)) throw new Error("Invalid radar configuration")
-  const shapes = layout(config, radar.center, radar.radius)
   const existing = new Map(radar.members.map(e => [key(metadata(e)), e]))
+  const shapes = layout(config, radar.center, radar.radius, existing)
+  const recolor = radar.config.color !== config.color
+  const refill = radar.config.fill !== config.fill || config.fillColor !== radar.config.fillColor
+  const newLevels = config.levels !== radar.config.levels
   const changed = shapes.filter(shape => {
     const old = existing.get(key(shape.tag))
-    if (!old || !matches(old, shape, config, radar.radius)) return true
-    return shape.tag.role === "polygon" && JSON.stringify(config) !== JSON.stringify(radar.config)
+    if (!old || !matches(old, shape, radar.radius)) return true
+    if (shape.tag.role === "polygon") return !!old.roundness || JSON.stringify(config) !== JSON.stringify(metadata(old).config)
+    if (shape.tag.role === "ring") return newLevels || (nativeStyleChange && old.backgroundColor !== "transparent")
+    return shape.tag.role === "value" && recolor
   })
-  const replacements = new Map(materialize(changed, config, radar.groupId).map(e => [key(metadata(e)), e]))
+  function styled(next: Element): Element {
+    const tag: Role = metadata(next)
+    const old = existing.get(key(tag))
+    // New dimensions inherit the current styles of their peers. The outermost
+    // ring remains the outline even when the number of grid levels changes.
+    let template = old ?? existing.get(tag.role + "0")
+    if (!template && tag.role === "value") template = existing.get("label" + tag.index)
+    if (tag.role === "ring" && newLevels) {
+      template = tag.index === config.levels - 1 ? existing.get("ring" + (radar.config.levels - 1))
+        : radar.config.levels > 1 ? existing.get("ring0") : existing.get("axis0")
+    }
+    if (!template) return next
+    const style = nativeStyle(template)
+    if (tag.role === "polygon") {
+      if (refill || recolor) Object.assign(style, fill(config))
+      style.roughness = config.roughness
+    }
+    if (tag.role === "polygon" || tag.role === "ring") style.roundness = null
+    // A style-only edit need not even round-trip the data coordinates.
+    if (tag.role === "polygon" && next.type === "line" && old?.type === "line" &&
+        config.dims.length === radar.config.dims.length &&
+        config.dims.every((d, i) => d.value === radar.config.dims[i].value)) {
+      return { ...old, ...style, customData: next.customData }
+    }
+    // The inspector paints all closed lines at once. Grid rings must remain
+    // transparent so a solid fill can't hide the inner grid and the axes.
+    if (tag.role === "ring" && (nativeStyleChange || newLevels)) style.backgroundColor = "transparent"
+    if ((recolor && tag.role === "polygon") || (tag.role === "value" && (recolor || !old))) {
+      style.strokeColor = config.color
+    }
+    return { ...next, ...style }
+  }
+  const replacements = new Map(materialize(changed, config, radar.groupId).map(e => [key(metadata(e)), styled(e)]))
   const wanted = new Set(shapes.map(s => key(s.tag)))
 
   // Insert new roles next to a surviving neighbor. Never reorder survivors or
@@ -237,6 +404,21 @@ export function updateRadar(elements: readonly Element[], radar: Radar, config: 
       insertAfter.set(anchor, additions)
     }
   }
+  // Pair only IDs generated by this editor. Restoring a former ring uses its
+  // original ID so native undo can later remove the entire original group.
+  const inactive = new Map<string, Element>()
+  if (pairs && config.grid !== radar.config.grid) {
+    for (const e of elements) {
+      if (e.isDeleted && e.groupIds.length === 1 && e.groupIds[0] === radar.groupId &&
+          metadata(e)?.role === "ring" && pairs.has(e.id)) inactive.set(e.id, e)
+    }
+  }
+  function link(id: string, alternate: string) {
+    if (!pairs) return
+    if (!pairs.has(id)) pairs.set(id, new Set())
+    pairs.get(id)!.add(alternate)
+  }
+  const reused = new Set<string>()
   const result: Element[] = []
   for (const e of elements) {
     if (e.isDeleted || !e.groupIds.includes(radar.groupId)) {
@@ -246,9 +428,27 @@ export function updateRadar(elements: readonly Element[], radar: Radar, config: 
     const role = key(metadata(e))
     const next = replacements.get(role)
     if (!wanted.has(role)) result.push(newElementWith(e, { isDeleted: true }))
-    else result.push(next ? replace(e, next) : e)
+    else if (next && next.type !== e.type) {
+      // Native redo can replay an old line's points independently of its
+      // bounds. Never use that ID for a ring of different geometry.
+      const shape = shapes.find(s => key(s.tag) === role)!
+      const previous = Array.from(pairs?.get(e.id) ?? [], id => inactive.get(id))
+        .find(candidate => candidate && key(metadata(candidate)) === role &&
+          matches(candidate, shape, radar.radius))
+      const ring = { ...next, seed: e.seed, link: e.link, frameId: e.frameId,
+        boundElements: e.boundElements, customData: { ...e.customData, ...next.customData } }
+      result.push(newElementWith(e, { isDeleted: true }))
+      if (previous) {
+        reused.add(previous.id)
+        result.push(newElementWith({ ...ring, id: previous.id, version: previous.version }, {}, true))
+      } else {
+        link(e.id, ring.id)
+        link(ring.id, e.id)
+        result.push(ring)
+      }
+    } else result.push(next ? replace(e, next) : e)
     const additions = insertAfter.get(e.id)
     if (additions) result.push(...additions)
   }
-  return result
+  return reused.size ? result.filter(e => !e.isDeleted || !reused.has(e.id)) : result
 }

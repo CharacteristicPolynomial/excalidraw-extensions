@@ -1,22 +1,20 @@
 import { useLayoutEffect, useRef } from "react"
 import { exportToSvg, getCommonBounds, sceneCoordsToViewportCoords } from "@excalidraw/excalidraw"
 import type { AppState } from "@excalidraw/excalidraw/types"
-import { updateRadar, type Radar } from "./elements"
-import type { RadarConfig } from "./model"
+import type { Radar } from "./elements"
 
 // Use the engine's own renderer in a temporary overlay. Drafts never enter
 // the scene, autosave, clipboard, history, or a concurrent host update.
-export function Preview({ instance, draft, state }: {
-  instance: Radar; draft: RadarConfig; state: AppState
+export function Preview({ instance, draft, state, hideId }: {
+  instance: Radar; draft: Radar["members"]; state: AppState; hideId?: string
 }) {
   const node = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const host = node.current!
     let cancelled = false
     const frame = requestAnimationFrame(async () => {
-      const elements = updateRadar(instance.members, instance, draft)
-        .filter(e => !e.isDeleted)
-        .map(e => ({ ...e, link: null, boundElements: null, isDeleted: false as const }))
+      const elements = draft
+        .map(e => ({ ...e, opacity: e.id === hideId ? 0 : e.opacity, link: null, boundElements: null, isDeleted: false as const }))
       const [x, y] = getCommonBounds(elements)
       const [left, top, right, bottom] = getCommonBounds([...instance.members, ...elements])
       const padding = 5
@@ -37,6 +35,6 @@ export function Preview({ instance, draft, state }: {
       host.replaceChildren(svg)
     })
     return () => { cancelled = true; cancelAnimationFrame(frame) }
-  }, [draft, instance, state])
+  }, [draft, instance, state, hideId])
   return <div ref={node} className="xee-preview" aria-hidden="true" />
 }

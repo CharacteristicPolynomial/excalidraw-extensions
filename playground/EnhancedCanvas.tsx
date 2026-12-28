@@ -8,9 +8,10 @@ export default function EnhancedCanvas({ api, ...props }: ExcalidrawProps & {
   api: ExcalidrawImperativeAPI | null
   viewModeEnabled: boolean
 }) {
-  const ext = useExcalidrawExtensions({ api, readOnly: props.viewModeEnabled })
+  const sidebar = new URLSearchParams(location.search).get("floating") !== "1"
+  const ext = useExcalidrawExtensions({ api, readOnly: props.viewModeEnabled, sidebar })
   return <>
-    <Excalidraw {...props} renderTopRightUI={ext.renderTopRightUI} />
+    <Excalidraw {...props} renderTopRightUI={ext.renderTopRightUI}>{ext.sidebar}</Excalidraw>
     {ext.overlay}
   </>
 }

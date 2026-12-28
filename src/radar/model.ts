@@ -1,11 +1,15 @@
 export type Point = { x: number; y: number }
 
+export const MAX_DIMENSIONS = 12
+
 export type RadarConfig = {
   dims: { name: string; value: number }[]
   color: string
+  fillColor?: string
   levels: number
+  grid?: "circle"
   roughness: number
-  fill: "hachure" | "solid" | "cross-hatch" | "none"
+  fill: "hachure" | "solid" | "cross-hatch" | "zigzag" | "none"
   showValues: boolean
 }
 
@@ -34,17 +38,47 @@ function integer(value: unknown, min: number, max: number) {
 }
 
 export function isRadarConfig(value: unknown): value is RadarConfig {
-  if (!isRecord(value) || !Array.isArray(value.dims) || !integer(value.dims.length, 3, 12)) return false
+  if (!isRecord(value) || !Array.isArray(value.dims) || !integer(value.dims.length, 3, MAX_DIMENSIONS)) return false
   for (const dim of value.dims) {
     if (!isRecord(dim) || typeof dim.name !== "string" || !dim.name.trim() ||
         dim.name.length > 40 || /[\u0000-\u001f\u007f]/.test(dim.name) ||
         !integer(dim.value, 0, 100)) return false
   }
   return typeof value.color === "string" && /^#[a-f\d]{6}$/i.test(value.color) &&
+    value.rounded === undefined && (value.grid === undefined || value.grid === "circle") &&
+    (value.fillColor === undefined || (typeof value.fillColor === "string" && /^#[a-f\d]{6}$/i.test(value.fillColor))) &&
     integer(value.levels, 1, 8) && integer(value.roughness, 0, 2) &&
     (value.fill === "hachure" || value.fill === "solid" ||
-      value.fill === "cross-hatch" || value.fill === "none") &&
+      value.fill === "cross-hatch" || value.fill === "zigzag" || value.fill === "none") &&
     typeof value.showValues === "boolean"
+}
+
+export function formatDimensions(dims: RadarConfig["dims"]) {
+  return dims.map(d => d.name + " " + d.value).join("\n")
+}
+
+// Read the last token as the value. Names can contain spaces and digits.
+// A tab between cells works directly when pasting two spreadsheet columns.
+export function parseDimensions(text: string): { dims: RadarConfig["dims"] } | { error: string; line?: number } {
+  const dims: RadarConfig["dims"] = []
+  for (const [i, raw] of text.split(/\r\n?|\n/).entries()) {
+    const line = raw.trim()
+    if (!line) continue
+    const invalid = (error: string) => ({ line: i + 1, error })
+    if (dims.length === MAX_DIMENSIONS) return invalid("最多 " + MAX_DIMENSIONS + " 个维度")
+    let split = line.length
+    while (split > 0 && !/\s/u.test(line[split - 1])) split--
+    const name = line.slice(0, split).trimEnd()
+    const value = line.slice(split)
+    if (!name) return invalid("名称和数值间留空格")
+    if (name.length > 40) return invalid("名称最多 40 个字符")
+    if (/[\u0000-\u001f\u007f]/.test(name)) return invalid("只需名称和数值两列")
+    if (!/^\d{1,3}$/.test(value) || Number(value) > 100) {
+      return invalid("请输入 0–100 的整数")
+    }
+    dims.push({ name, value: Number(value) })
+  }
+  return dims.length < 3 ? { error: "至少需要 3 个维度" } : { dims }
 }
 
 export function axisEnd(center: Point, radius: number, index: number, count: number): Point {

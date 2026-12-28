@@ -1,26 +1,43 @@
 import { CaptureUpdateAction, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw"
 import { createRef } from "react"
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
-import type { Elements, Extension } from "./extensions"
+import type { EditContext, Elements, Extension } from "./extensions"
+import { connectPicking, selectGroup, selectionBlocked } from "./picking"
 
-function selection(elements: Elements, state: AppState, registry: readonly Extension[]) {
-  if (state.viewModeEnabled || state.activeTool.type !== "selection" ||
-      state.editingGroupId || state.editingTextElement || state.editingLinearElement ||
-      state.isRotating || state.isResizing || state.selectedElementsAreBeingDragged ||
-      state.openDialog || state.selectionElement) return null
+type NativeStyles = { groupId: string; fonts: Map<string, string>; corners: Map<string, boolean> }
+
+function selection(elements: Elements, state: AppState, registry: readonly Extension[],
+  previous?: NativeStyles, reflow = false, cornersChanged = false) {
+  if (selectionBlocked(state)) return null
   const ids = Object.keys(state.selectedElementIds).filter(id => state.selectedElementIds[id])
   if (!ids.length) return null
   const first = elements.find(e => !e.isDeleted && state.selectedElementIds[e.id])
   if (!first || first.groupIds.length !== 1) return null
   const [id] = first.groupIds
+  // Undoing a native font change can leave the prior layout's coordinates
+  // until the editor repositions the text. Only allow this for the same group.
+  const fonts = new Map<string, string>()
+  const corners = new Map<string, boolean>()
+  for (const e of elements) {
+    if (e.isDeleted || !state.selectedElementIds[e.id]) continue
+    if (e.type === "line") {
+      corners.set(e.id, !!e.roundness)
+      if (previous?.groupId === id && previous.corners.has(e.id) &&
+          previous.corners.get(e.id) !== !!e.roundness) cornersChanged = true
+    }
+    if (e.type !== "text") continue
+    const font = [e.fontFamily, e.fontSize, e.textAlign].join("/")
+    fonts.set(e.id, font)
+    if (previous?.groupId === id && previous.fonts.has(e.id) && previous.fonts.get(e.id) !== font) reflow = true
+  }
   for (const extension of registry) {
-    const group = extension.match(elements, id)
+    const group = extension.match(elements, id, reflow, cornersChanged)
     if (!group) continue
     if (ids.length !== group.members.length ||
         group.members.some(e => e.locked || !state.selectedElementIds[e.id])) return null
     // Freeze the revision, not a reference to a possibly mutated engine object.
     const revision = JSON.stringify([id, group.members.map(e => [e.id, e.version, e.versionNonce])])
-    return { extension, group, revision }
+    return { extension, group, revision, cornersChanged, styles: { groupId: id, fonts, corners } }
   }
   return null
 }
@@ -48,14 +65,6 @@ function insertionBlocker(state: AppState) {
   return null
 }
 
-function selectGroup(elements: Elements, id: string) {
-  return {
-    selectedGroupIds: { [id]: true },
-    selectedElementIds: Object.fromEntries(elements
-      .filter(e => !e.isDeleted && e.groupIds.includes(id)).map(e => [e.id, true as const])),
-  }
-}
-
 // The host toolbar and sibling overlay share one subscription, independent of
 // how frequently the host chooses to render either React subtree.
 export function createSession(api: ExcalidrawImperativeAPI, registry: readonly Extension[]) {
@@ -63,28 +72,41 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
   const listeners = new Set<() => void>()
   let connected = false
   const toolbar = createRef<HTMLDivElement>()
+  const panelAnchor: EditContext["panelAnchor"] = { current: null }
   const focusToolbar = () => toolbar.current?.focus({ preventScroll: true })
   function publish(next: Snapshot) {
     snapshot = next
     listeners.forEach(listener => listener())
   }
   function sync(elements: Elements, state: AppState) {
-    const active = selection(elements, state, registry)
+    const active = selection(elements, state, registry, snapshot.active?.styles)
+    // Keep a single panel position across revisions and transient unmounts
+    // (e.g. native dragging). A new selection gets a fresh starting point.
+    const pinned = panelAnchor.current
+    if (pinned && (active ? active.group.groupId !== pinned.groupId :
+        !state.selectedGroupIds[pinned.groupId] || Object.keys(state.selectedGroupIds).length > 1)) {
+      panelAnchor.current = null
+    }
     if (!active) {
-      if (snapshot !== idle) publish(idle)
+      const view = [state.height, state.theme, state.openDialog?.name, state.viewModeEnabled].join("/")
+      if (snapshot.active || view !== snapshot.view) publish({ ...idle, view })
       return
     }
     const view = [state.scrollX, state.scrollY, state.zoom.value, state.offsetLeft, state.offsetTop,
-      state.width, state.height, state.theme, state.viewBackgroundColor].join("/")
-    const same = active.revision === snapshot.active?.revision
-    if (!same || view !== snapshot.view) publish({ active, view, panel: same && snapshot.panel })
+      state.width, state.height, state.theme, state.viewBackgroundColor, state.openSidebar?.name,
+      !!state.contextMenu].join("/")
+    if (active.revision !== snapshot.active?.revision || view !== snapshot.view) {
+      const panel = active.group.groupId !== snapshot.active?.group.groupId || snapshot.panel
+      publish({ active, view, panel })
+    }
   }
-  function setPanel(panel: boolean) {
-    if (!panel) focusToolbar()
-    if (snapshot.active && panel !== snapshot.panel) publish({ ...snapshot, panel })
+  function closePanel() {
+    if (!snapshot.active || !snapshot.panel) return
+    focusToolbar()
+    publish({ ...snapshot, panel: false })
   }
   return {
-    api, registry, setPanel, toolbar,
+    api, registry, closePanel, toolbar, panelAnchor,
     subscribe(fn: () => void) {
       listeners.add(fn)
       return () => { listeners.delete(fn) }
@@ -93,10 +115,14 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
     connect() {
       connected = true
       const unsubscribe = api.onChange(sync)
+      const disconnectPicking = connectPicking(api, registry, () =>
+        snapshot.active?.extension.pick ? snapshot.active.group : null)
       sync(api.getSceneElements(), api.getAppState())
       return () => {
         connected = false
+        disconnectPicking()
         unsubscribe()
+        panelAnchor.current = null
         snapshot = idle
       }
     },
@@ -122,16 +148,21 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       })
     },
-    commit(revision: string, change: (scene: Elements) => Elements) {
+    commit(revision: string, change: (scene: Elements) => Elements, derived = false) {
       if (!connected || revision !== snapshot.active?.revision) return
       const scene = api.getSceneElementsIncludingDeleted()
-      const current = selection(scene, api.getAppState(), registry)
+      const current = selection(scene, api.getAppState(), registry, snapshot.active.styles,
+        derived, derived && snapshot.active.cornersChanged)
       if (!current || current.revision !== revision) return
       const elements = change(scene)
+      if (elements.length === scene.length && elements.every((e, i) => e === scene[i])) return
+      // A remove button can unmount on the very next render. Return keyboard
+      // focus to the editor before that happens, so native undo still works.
+      if (!derived) focusToolbar()
       api.updateScene({
         elements,
         appState: selectGroup(elements, current.group.groupId),
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+        captureUpdate: derived ? CaptureUpdateAction.NEVER : CaptureUpdateAction.IMMEDIATELY,
       })
     },
   }

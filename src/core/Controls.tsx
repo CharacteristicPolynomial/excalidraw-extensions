@@ -1,12 +1,80 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { Button, DefaultSidebar, MainMenu, Sidebar } from "@excalidraw/excalidraw"
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
+import type { Extension } from "./extensions"
 import type { Session } from "./session"
 
-export function Toolbar({ session }: { session: Session }) {
-  const { active, panel } = useSyncExternalStore(session.subscribe, session.read, session.read)
+// The public slot supplies the editor's theme and typography to the menu.
+export function Toolbar({ session, sidebar }: { session: Session; sidebar: boolean }) {
+  return <>
+    <div className="xee-focus" ref={session.toolbar} tabIndex={-1} />
+    {!sidebar && <FloatingTools session={session} />}
+  </>
+}
+
+function ToolsIcon() {
+  return <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"
+    fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+    <rect x="3" y="3" width="7" height="7" rx="2" />
+    <rect x="14" y="3" width="7" height="7" rx="2" />
+    <rect x="3" y="14" width="7" height="7" rx="2" />
+    <rect x="14" y="14" width="7" height="7" rx="2" />
+  </svg>
+}
+
+function ToolList({ registry, session, close }: {
+  registry: readonly Extension[]
+  session: Session | null
+  close(): void
+}) {
+  return <div className="xee-choices">
+    {registry.map(item => <MainMenu.Item key={item.title} icon={item.icon} disabled={!session} onSelect={() => {
+      if (!session) return
+      close()
+      session.insert(item)
+    }}>
+      {item.title}
+    </MainMenu.Item>)}
+  </div>
+}
+
+export function ExtensionSidebar({ session, registry, readOnly }: {
+  session: Session | null
+  registry: readonly Extension[]
+  readOnly: boolean
+}) {
+  const height = useSyncExternalStore(session?.subscribe ?? (() => () => {}),
+    () => session?.api.getAppState().height, () => undefined)
+  // Use the existing sidebar's public slot for both the tab and its content.
+  // A second DefaultSidebar can remain mounted after a desktop/mobile switch.
+  return <>
+    <DefaultSidebar.Trigger tab="extensions" title="增强工具" icon={<ToolsIcon />}
+      style={readOnly ? { display: "none" } : undefined}>增强工具</DefaultSidebar.Trigger>
+    <DefaultSidebar.TabTriggers>
+      <Sidebar.TabTrigger tab="extensions" title="扩展组件" aria-label="增强工具"
+        style={readOnly ? { display: "none" } : undefined}>
+        <ToolsIcon />
+      </Sidebar.TabTrigger>
+      <Sidebar.Tab tab="extensions" className="xee-tab" style={{ maxHeight: height && Math.max(0, height - 68) }}>
+        <ToolList registry={registry} session={readOnly ? null : session}
+          close={() => session?.api.toggleSidebar({ name: null })} />
+      </Sidebar.Tab>
+    </DefaultSidebar.TabTriggers>
+  </>
+}
+
+function FloatingTools({ session }: { session: Session }) {
+  const blocked = useSyncExternalStore(session.subscribe, () => {
+    const state = session.api.getAppState()
+    return !!state.openDialog || state.viewModeEnabled
+  })
   const [expanded, expand] = useState(false)
-  const menu = session.toolbar
+  const menu = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!expanded) return
+    if (blocked) {
+      expand(false)
+      return
+    }
     const outside = (e: PointerEvent) => {
       if (!menu.current?.contains(e.target as Node)) expand(false)
     }
@@ -14,6 +82,7 @@ export function Toolbar({ session }: { session: Session }) {
       if (e.key === "Escape") {
         e.stopPropagation()
         expand(false)
+        session.toolbar.current?.focus({ preventScroll: true })
       }
     }
     document.addEventListener("pointerdown", outside, true)
@@ -22,33 +91,57 @@ export function Toolbar({ session }: { session: Session }) {
       document.removeEventListener("pointerdown", outside, true)
       document.removeEventListener("keydown", escape, true)
     }
-  }, [expanded, menu])
-  return <div className="xee-tools" ref={menu} tabIndex={-1} data-theme={session.api.getAppState().theme}>
-    {active && <button type="button" aria-expanded={panel} className="xee-action xee-accent"
-      onClick={() => session.setPanel(!panel)}>编辑{active.extension.title}</button>}
-    <button type="button" className="xee-action" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-      增强工具
-      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-        <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none"/>
-      </svg>
-    </button>
-    {expanded && <div className="xee-menu">
-      {session.registry.map(item => <button type="button" key={item.title} onClick={() => {
-        expand(false)
-        session.insert(item)
-      }}>{item.icon}{item.title}</button>)}
-    </div>}
+  }, [expanded, session, blocked])
+  if (blocked) return null
+  return <div className="xee-strip">
+    <div className="xee-tools" ref={menu}>
+      <Button type="button" className="xee-action" aria-label="增强工具" title="增强工具"
+        aria-expanded={expanded} onSelect={() => expand(!expanded)}>
+        <ToolsIcon />
+      </Button>
+      {expanded && <div className="xee-menu">
+        <ToolList registry={session.registry} session={session} close={() => expand(false)} />
+      </div>}
+    </div>
   </div>
 }
 
 export function Overlay({ session }: { session: Session }) {
   const { active, panel } = useSyncExternalStore(session.subscribe, session.read, session.read)
-  if (!active) return null
-  return <div className="xee-layer" key={active.revision} data-theme={session.api.getAppState().theme}>
-    {active.group.render({
-      api: session.api, panel,
-      closePanel: () => session.setPanel(false),
-      commit: change => session.commit(active.revision, change),
-    })}
+  const state = session.api.getAppState()
+  const host = useRef<HTMLDivElement>(null)
+  const visible = !!active && !state.openDialog && !state.viewModeEnabled
+  useLayoutEffect(() => {
+    const node = host.current
+    if (!node) return
+    // This sibling of the canvas is outside Draw's wheel handler. React's
+    // passive onWheel cannot cancel browser zoom, so listen on our own UI.
+    function preventPageZoom(event: WheelEvent) {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    node.addEventListener("wheel", preventPageZoom, { passive: false })
+    return () => node.removeEventListener("wheel", preventPageZoom)
+  }, [visible])
+  function focusCanvas() { session.toolbar.current?.focus({ preventScroll: true }) }
+  if (!visible) return null
+  return <div className="xee-host" ref={host}>
+    <div className="xee-layer" key={active.group.groupId} data-theme={state.theme}
+      onPointerDownCapture={event => {
+        if (event.target instanceof Element && event.target.closest(".xee-handle")) focusCanvas()
+      }}
+      onBlur={event => {
+        // Enter blurs a field without moving to another input. Give native
+        // undo/redo back to the editor, preserving ordinary tab navigation.
+        if (!event.relatedTarget && event.currentTarget.ownerDocument.hasFocus()) focusCanvas()
+      }}>
+      {active.group.render({
+        api: session.api, panel: panel && !state.openSidebar, revision: active.revision,
+        menuOpen: !!state.openSidebar,
+        focusCanvas, closePanel: session.closePanel, panelAnchor: session.panelAnchor,
+        commit: (change, derived) => session.commit(active.revision, change, derived),
+      })}
+    </div>
   </div>
 }

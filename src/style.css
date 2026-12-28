@@ -1,43 +1,78 @@
-.xee-layer, .xee-tools {
+.xee-layer {
   --xee-bg: #fff;
   --xee-fg: #232329;
   --xee-muted: #666675;
   --xee-weak: #f2f2f7;
   --xee-border: #e8e8ee;
-  --xee-tint: #eeebff;
   --xee-accent: #5341b7;
   --xee-shadow: 0 4px 20px #15132a14, 0 1px 4px #15132a0c;
   color: var(--xee-fg);
-  font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  font: 12px/1.4 Assistant, system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
 }
-.xee-layer[data-theme=dark], .xee-tools[data-theme=dark] {
+.xee-layer[data-theme=dark] {
   --xee-bg: #25252c;
   --xee-fg: #f4f4fa;
   --xee-muted: #b7b7c6;
   --xee-weak: #35353f;
   --xee-border: #454550;
-  --xee-tint: #403565;
   --xee-accent: #d0c5ff;
   color-scheme: dark;
 }
 .xee-tools, .xee-tools *, .xee-layer *, .xee-layer { box-sizing: border-box; }
-.xee-tools { position: relative; display: flex; align-items: center; gap: 8px; }
-.xee-tools:focus { outline: none; }
-.xee-tools button, .xee-panel button {
+.xee-focus { position: absolute; width: 0; height: 0; outline: none; }
+.xee-host {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden;
+}
+.xee-strip {
+  position: absolute; inset: 0 0 auto; height: 0; z-index: 5;
+  pointer-events: none; container: xee / inline-size;
+}
+.xee-tools {
+  /* Half of the 0.18.1 toolbar (13 tools plus separators) and an 8px gap. */
+  position: absolute; top: 0;
+  left: calc(50% + 6.5 * var(--lg-button-size) + 3.0625rem);
+  padding: .25rem; pointer-events: auto;
+}
+.xee-tools, .xee-menu {
+  color: var(--color-on-surface); background: var(--island-bg-color);
+  border-radius: var(--border-radius-lg); box-shadow: var(--shadow-island);
+}
+.xee-panel button {
   display: inline-flex; gap: 6px; align-items: center; justify-content: center;
   background: transparent; color: inherit; border: 0; border-radius: 8px;
   font: inherit; white-space: nowrap; padding: 0; cursor: pointer;
 }
-.xee-tools button:hover, .xee-panel button:hover:not(:disabled) { background-color: var(--xee-weak); }
-.xee-tools .xee-action { height: 36px; padding: 0 12px; background: var(--xee-weak); font-size: 13px; }
-.xee-tools .xee-action:is(:hover,[aria-expanded=true]), .xee-tools .xee-accent { background: var(--xee-tint); color: var(--xee-accent); }
-.xee-menu, .xee-panel {
+.xee-panel button:hover:not(:disabled) { background-color: var(--xee-weak); }
+.xee-strip .xee-tools .xee-action {
+  width: var(--lg-button-size); height: var(--lg-button-size); border: 0;
+  color: inherit; background: transparent;
+}
+.xee-strip .xee-tools .xee-action:is(:hover,[aria-expanded=true]) { background: var(--button-hover-bg); }
+.xee-menu {
+  position: absolute; width: 12.1875rem; right: 0; top: calc(100% + .375rem);
+}
+.xee-panel {
   position: absolute; box-shadow: var(--xee-shadow); border: 1px solid var(--xee-border);
   background: var(--xee-bg); border-radius: 14px;
 }
-.xee-menu { padding: 6px; width: 166px; right: 0; top: calc(100% + 10px); z-index: 5; }
-.xee-menu button { width: 100%; height: 42px; justify-content: flex-start; padding: 0 12px; gap: 10px; }
-.xee-menu svg { color: var(--xee-accent); }
+.xee-tab {
+  position: absolute; inset: 52px 0 auto; max-height: calc(100dvh - 68px);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+/* MainMenu.Item outside the root menu needs its row layout in the custom slot. */
+.xee-choices { display: grid; padding: .5rem; }
+.xee-tab .xee-choices { padding-inline: .75rem; }
+.xee-choices button {
+  box-sizing: border-box; display: flex; align-items: center; gap: .625rem;
+  height: var(--default-button-size); margin: 1px; padding: 0 .5rem;
+  border: 1px solid transparent; border-radius: var(--border-radius-md);
+  font: 400 .875rem/normal var(--ui-font); color: var(--color-on-surface);
+  background: transparent; cursor: pointer;
+}
+.xee-choices button:is(:hover, :focus-visible):not(:disabled) { background: var(--button-hover-bg); }
+.xee-choices button:active:not(:disabled) { border-color: var(--color-brand-active); }
+.xee-choices button:disabled { opacity: .45; cursor: default; }
+.xee-choices svg { display: block; width: 1rem; height: 1rem; }
 .xee-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
 .xee-preview { position: absolute; transform-origin: top left; }
 .xee-layer .xee-handle {
@@ -53,54 +88,77 @@
 .xee-handle:hover::before, .xee-handle:active::before { transform: scale(1.25); }
 .xee-handle:active { cursor: grabbing; }
 .xee-panel {
-  pointer-events: auto; width: min(340px, calc(100% - 24px)); right: 16px; top: 74px;
-  max-height: calc(100% - 140px); display: flex; flex-direction: column; overflow: hidden;
+  pointer-events: auto; display: flex; flex-direction: column;
+  cursor: grab; user-select: none; touch-action: none;
 }
-.xee-panel header, .xee-panel footer, .xee-row, .xee-colors {
+.xee-row {
   display: flex; align-items: center; justify-content: space-between;
 }
-.xee-panel header { padding: 12px 14px 8px 18px; font-size: 16px; }
-.xee-panel header button { width: 30px; height: 30px; font-size: 22px; color: var(--xee-muted); }
-.xee-fields { padding: 0 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.xee-headings, .xee-dimension {
-  display: grid; align-items: center; grid-template-columns: minmax(54px,1fr) 58px 25px 25px 25px;
-  column-gap: 5px; margin: 6px 0;
+.xee-panel .xee-grip, .xee-panel .xee-grip:hover:not(:disabled) {
+  flex: 1; height: 36px; justify-content: flex-start; gap: 0; cursor: grab;
+  background: transparent; user-select: none; touch-action: none;
 }
-.xee-headings { color: var(--xee-muted); font-size: 12px; margin: 0 0 8px; }
-.xee-headings span:last-child { grid-column: span 2; text-align: center; }
-.xee-dimension input, .xee-panel select {
-  color: inherit; background-color: var(--xee-weak); height: 34px; width: 100%;
+.xee-panel[data-xee-moving], .xee-panel[data-xee-moving] * { cursor: grabbing !important; }
+.xee-panel label, .xee-panel select { cursor: pointer; }
+.xee-panel .xee-close { position: absolute; right: -5px; top: 10px; width: 24px; height: 24px; color: var(--xee-muted); }
+.xee-fields { border-radius: inherit; padding: 0 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.xee-panel select {
+  color: inherit; background-color: var(--xee-weak); width: 64px; height: 27px;
   border: 1px solid transparent; padding: 0 8px; border-radius: 7px; font: inherit;
 }
-.xee-panel select { width: 100px; }
-.xee-dimension input[type=number] { padding-right: 2px; }
-.xee-dimension input:invalid { border-color: #d94841; }
-.xee-dimension button { height: 30px; font: 18px "Segoe UI", sans-serif; }
-.xee-panel button:disabled { opacity: .32; cursor: default; }
-.xee-panel .xee-add { width: 100%; color: var(--xee-accent); background: var(--xee-tint); height: 34px; margin: 4px 0 14px; }
-.xee-styles { padding: 10px 0; border-top: 1px solid var(--xee-border); }
-.xee-row { min-height: 44px; }
-.xee-row input[type=checkbox] { width: 18px; height: 18px; accent-color: #6741d9; cursor: pointer; }
-.xee-colors { gap: 10px; }
-.xee-colors button, .xee-colors input { width: 22px; height: 22px; border-radius: 6px; padding: 0; cursor: pointer; }
-.xee-colors input { background: none; border: 1px solid var(--xee-border); }
-.xee-colors button[aria-pressed=true] { outline: 1.5px solid var(--xee-accent); outline-offset: 2px; }
-.xee-panel footer { padding: 12px 16px; border-top: 1px solid var(--xee-border); justify-content: flex-end; gap: 8px; }
-.xee-panel footer button { height: 36px; padding: 0 21px; background: var(--xee-weak); }
-.xee-panel footer button[type=submit] { background: #5c44c6; color: white; }
-.xee-panel footer button[type=submit]:hover:not(:disabled) { background: #4935a6; }
-.xee-error { font-size: 12px; color: #d94841; padding: 0 16px 8px; }
-@media (max-width: 1120px) {
-  .xee-tools .xee-action { padding: 0 7px; font-size: 12px; }
-  .xee-tools { gap: 4px; }
+.xee-panel button:disabled { opacity: .36; cursor: default; }
+.xee-options { position: sticky; top: 0; background: var(--xee-bg); padding: 4px 24px 6px 2px; border-bottom: 1px solid var(--xee-border); }
+.xee-add-row { display: flex; align-items: center; height: 40px; }
+.xee-panel .xee-add {
+  flex: none; height: 30px; padding: 0 6px; gap: 4px; margin-left: -5px; color: var(--xee-accent);
 }
-@media (max-width: 950px) {
-  .xee-tools { position: absolute; top: 54px; right: 34px; }
-  .xee-panel { top: 116px; max-height: calc(100% - 188px); }
+.xee-batch { padding: 0 0 11px; }
+.xee-batch textarea {
+  display: block; width: 100%; resize: none; overflow: auto;
+  cursor: text; user-select: text; touch-action: auto;
+  padding: 7px 10px; border-radius: 7px; background: var(--xee-weak); color: inherit;
+  font: inherit; line-height: 1.75; font-variant-numeric: tabular-nums; tab-size: 3;
+  scrollbar-width: thin; border: 1px solid transparent; outline: none;
 }
-@media (max-width: 720px) {
-  .xee-panel { top: 116px; right: 44px; width: min(340px, calc(100% - 52px)); max-height: calc(100% - 256px); }
+.xee-batch textarea:focus { border-color: var(--xee-accent); background: var(--xee-bg); }
+.xee-batch textarea[aria-invalid=true] { border-color: #dc504a; }
+.xee-batch textarea::placeholder { color: var(--xee-muted); }
+.xee-panel .xee-error {
+  position: absolute; pointer-events: none; width: max-content; max-width: 178px;
+  padding: 7px 9px; border-radius: 8px; line-height: 1.4; text-wrap: balance;
+  background: #fff2f0; color: #aa3027; box-shadow: var(--xee-shadow);
+  transform: translateY(-50%);
 }
-@media (min-width: 520px) and (max-width: 720px) and (max-height: 690px) {
-  .xee-panel { max-height: calc(100% - 190px); }
+.xee-layer[data-theme=dark] .xee-error { background: #532d32; color: #ffc5bf; }
+.xee-error strong { margin-right: 6px; white-space: nowrap; }
+.xee-error::before {
+  content: ""; position: absolute; width: 8px; height: 8px; background: inherit;
+  top: 50%; transform: translateY(-50%) rotate(45deg);
 }
+.xee-error[data-side=left] { right: calc(100% + 9px); }
+.xee-error[data-side=left]::before { right: -4px; }
+.xee-error[data-side=right] { left: calc(100% + 9px); }
+.xee-error[data-side=right]::before { left: -4px; }
+.xee-error[data-side=above] { right: 8px; transform: translateY(-100%); }
+.xee-error[data-side=above]::before { right: 18px; top: 100%; }
+.xee-row { min-height: 36px; }
+.xee-row input[type=checkbox] { width: 15px; height: 15px; accent-color: #6741d9; cursor: pointer; }
+@container xee (max-width: 868px) {
+  .xee-tools { top: 3.25rem; left: auto; right: 2.25rem; }
+}
+.xee-underline {
+  position: absolute; border-bottom: 1.5px dashed var(--xee-accent); pointer-events: none;
+}
+.xee-inline {
+  position: absolute; z-index: 1; pointer-events: auto; field-sizing: content; padding: 0 2px; margin: 0;
+  border: none; border-radius: 2px; outline: none; box-shadow: 0 2px var(--xee-accent);
+}
+.xee-inline[aria-invalid=true] { box-shadow: 0 2px #d94841; }
+.xee-inline::selection { background-color: #917df648; }
+.xee-remove-axis {
+  position: absolute; pointer-events: auto; transform: translate(-50%, -50%);
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+  background: var(--xee-bg); color: var(--xee-muted); border-radius: 6px;
+  border: 1px solid var(--xee-border); width: 24px; height: 24px;
+}
+.xee-remove-axis:hover, .xee-remove-axis:focus-visible { color: #e03131; background: #ffe3e3; }

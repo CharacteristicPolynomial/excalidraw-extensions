@@ -1,84 +1,136 @@
-import { isRadarConfig, type RadarConfig } from "./model"
+import { useId, useLayoutEffect, useRef, useState } from "react"
+import { formatDimensions, MAX_DIMENSIONS, parseDimensions, type RadarConfig } from "./model"
+import type { AppState } from "@excalidraw/excalidraw/types"
+import type { Radar } from "./elements"
+import type { EditContext } from "../core/extensions"
+import { clamp, screen } from "./position"
+import { usePanelPosition } from "./usePanelPosition"
 
 type Props = {
+  state: AppState
+  chart: Radar
+  anchor: EditContext["panelAnchor"]
   draft: RadarConfig
   change(value: RadarConfig): void
-  cancel(): void
-  apply(): void
+  revision: string
+  preview(value: RadarConfig | null): void
+  insert(): void
+  close(): void
 }
 
-const colors = ["#6741d9", "#1971c2", "#087f5b", "#e8590c", "#c2255c"]
-
-export function Panel({ draft, change, cancel, apply }: Props) {
-  const { dims } = draft
-  const valid = isRadarConfig(draft)
-  const patch = (value: Partial<RadarConfig>) => change({ ...draft, ...value })
-  function edit(index: number, value: Partial<RadarConfig["dims"][number]>) {
-    patch({ dims: dims.map((dim, i) => i === index ? { ...dim, ...value } : dim) })
+export function Panel({ state, chart, anchor, draft, change, revision, preview, insert, close }: Props) {
+  const { form, style, surface, grip } = usePanelPosition(chart, state, anchor)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const [edit, setEdit] = useState<{ text: string; parsed: ReturnType<typeof parseDimensions> } | null>(null)
+  const cancel = useRef(false)
+  const error = edit?.text.trim() && "error" in edit.parsed ? edit.parsed : null
+  const valuesId = useId()
+  const errorId = useId()
+  const bubble = useRef<HTMLDivElement>(null)
+  const leftSpace = style.left
+  const rightSpace = state.width - style.left - style.width
+  // Point away from the chart when the outer margin is wide enough.
+  const outside = style.left + style.width / 2 > screen(chart.center, state).x ? "right" : "left"
+  const side = Math.min(leftSpace, rightSpace) >= 194 ? outside :
+    Math.max(leftSpace, rightSpace) < 194 ? "above" : leftSpace > rightSpace ? "left" : "right"
+  useLayoutEffect(() => {
+    const tip = bubble.current
+    const field = input.current
+    const panel = form.current
+    if (!tip || !field || !panel || !error) return
+    // The bubble is outside the scrolling area, anchored to the offending row.
+    const sync = () => {
+      const css = getComputedStyle(field)
+      const line = parseFloat(css.lineHeight)
+      const start = field.getBoundingClientRect().top - panel.getBoundingClientRect().top
+      const row = parseFloat(css.paddingTop) + ((error.line ?? 1) - 0.5) * line - field.scrollTop
+      const y = side === "above" ? start - 8 : start + clamp(row, line / 2, field.clientHeight - line / 2)
+      tip.style.top = clamp(y, tip.offsetHeight + 6, panel.clientHeight - tip.offsetHeight / 2 - 4) + "px"
+    }
+    sync()
+    panel.addEventListener("scroll", sync, true)
+    return () => panel.removeEventListener("scroll", sync, true)
+  }, [error, form, side, style.height, style.width])
+  useLayoutEffect(() => { setEdit(null) }, [revision])
+  useLayoutEffect(() => {
+    // A host toolbar may prevent the normal focus change on mouse down.
+    // Finish the field before a save/export handler reads the native scene.
+    function blurOutside(e: Event) {
+      const field = input.current
+      if (field && field !== e.target && document.activeElement === field) field.blur()
+    }
+    document.addEventListener("pointerdown", blurOutside, true)
+    return () => document.removeEventListener("pointerdown", blurOutside, true)
+  }, [])
+  const patch = (value: Partial<RadarConfig>) => change({ ...chart.config, ...value })
+  function finish() {
+    if (!edit) return
+    if (error && !cancel.current) return
+    setEdit(null)
+    if (!cancel.current && "dims" in edit.parsed) patch({ dims: edit.parsed.dims })
+    else preview(null)
   }
-  function move(index: number, direction: number) {
-    const next = dims.slice()
-    next.splice(index + direction, 0, ...next.splice(index, 1))
-    patch({ dims: next })
-  }
-  return <form className="xee-panel" aria-label="编辑雷达图"
-    onPointerDown={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}
+  return <form ref={form} className="xee-panel" style={style}
+    aria-label="编辑雷达图"
+    {...surface} onWheel={e => e.stopPropagation()}
     onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()}
     onCut={e => e.stopPropagation()} onCopy={e => e.stopPropagation()} onPaste={e => e.stopPropagation()}
-    onSubmit={e => { e.preventDefault(); if (valid) apply() }}>
-    <header>
-      <strong>编辑雷达图</strong>
-      <button type="button" aria-label="关闭面板" onClick={cancel}>×</button>
-    </header>
+    onSubmit={e => e.preventDefault()}>
     <div className="xee-fields">
-      <div className="xee-headings"><span>维度名称</span><span>数值</span><span>排序</span></div>
-      {dims.map(({ name, value }, i) => <div key={i} className="xee-dimension">
-        <input type="text" required maxLength={40} aria-label={`维度名称 ${i + 1}`} value={name}
-          onChange={e => edit(i, { name: e.target.value })} />
-        <input type="number" min={0} max={100} required step={1}
-          aria-label={`维度数值 ${i + 1}`} value={Number.isNaN(value) ? "" : value}
-          onChange={e => edit(i, { value: e.target.valueAsNumber })} />
-        <button type="button" aria-label={`上移维度 ${i + 1}`} disabled={!i} onClick={() => move(i, -1)}>↑</button>
-        <button type="button" aria-label={`下移维度 ${i + 1}`} disabled={i === dims.length - 1} onClick={() => move(i, 1)}>↓</button>
-        <button type="button" aria-label={`删除维度 ${i + 1}`} disabled={dims.length === 3}
-          onClick={() => patch({ dims: dims.filter((_, index) => i !== index) })}>−</button>
-      </div>)}
-      <button type="button" className="xee-add" aria-label="添加维度" disabled={dims.length >= 12}
-        onClick={() => patch({ dims: [...dims, { name: "维度 " + (dims.length + 1), value: 50 }] })}>
-        ＋ 添加维度
-      </button>
-      <div className="xee-styles">
-        <div className="xee-row">颜色
-          <div className="xee-colors">
-            {colors.map(color => <button key={color} type="button" aria-label={"颜色 " + color}
-              aria-pressed={draft.color === color} style={{ backgroundColor: color }}
-              onClick={() => patch({ color })} />)}
-            <input type="color" aria-label="自定义颜色" value={draft.color}
-              onChange={e => patch({ color: e.target.value })} />
-          </div>
-        </div>
-        <label className="xee-row">填充
-          <select aria-label="填充" value={draft.fill} onChange={e => patch({ fill: e.target.value as RadarConfig["fill"] })}>
-            <option value="hachure">斜线</option>
-            <option value="cross-hatch">交叉线</option>
-            <option value="solid">纯色</option>
-            <option value="none">无填充</option>
-          </select>
-        </label>
-        <label className="xee-row">网格层数
+      <div className="xee-options">
+        <button type="button" className="xee-close" aria-label="关闭面板" title="关闭面板" onClick={close}>
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m4 4 8 8M4 12l8-8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+        <div className="xee-row">
+          <button type="button" className="xee-grip" aria-label="移动面板" {...grip}>
+            网格层数
+          </button>
           <select aria-label="网格层数" value={draft.levels} onChange={e => patch({ levels: Number(e.target.value) })}>
             {Array.from({ length: 8 }, (_, i) => <option key={i}>{i + 1}</option>)}
           </select>
-        </label>
-        <label className="xee-row">显示数值
-          <input type="checkbox" checked={draft.showValues} onChange={e => patch({ showValues: e.target.checked })} />
-        </label>
+        </div>
+        <div className="xee-row">
+          <label htmlFor={valuesId}>显示数值</label>
+          <input id={valuesId} type="checkbox" checked={draft.showValues}
+            onChange={e => patch({ showValues: e.target.checked })} />
+        </div>
+      </div>
+      <div className="xee-add-row">
+        <button type="button" className="xee-add" onClick={insert} disabled={draft.dims.length >= MAX_DIMENSIONS}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 8h10M8 3v10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          添加维度
+        </button>
+      </div>
+      <div className="xee-batch">
+        <textarea ref={input} aria-label="维度文本" aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined} rows={MAX_DIMENSIONS}
+          autoComplete="off" spellCheck={false} wrap="off" value={edit?.text ?? formatDimensions(draft.dims)}
+          placeholder="每行一项，名称和数值用空格分隔"
+          onChange={e => {
+            const text = e.currentTarget.value
+            const parsed = parseDimensions(text)
+            setEdit({ text, parsed })
+            preview("dims" in parsed ? { ...chart.config, dims: parsed.dims } : null)
+          }}
+          onBlur={finish}
+          onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) {
+              e.preventDefault()
+              if (error && e.key === "Enter") return
+              cancel.current = e.key === "Escape"
+              e.currentTarget.blur()
+              cancel.current = false
+            }
+          }} />
       </div>
     </div>
-    {!valid && <div className="xee-error" role="alert">名称不能为空，数值须为 0 到 100 的整数。</div>}
-    <footer>
-      <button type="button" onClick={cancel}>取消</button>
-      <button type="submit" disabled={!valid}>应用</button>
-    </footer>
+    {error && <div ref={bubble} id={errorId} className="xee-error" data-side={side} role="alert">
+      {error.line && <strong>第 {error.line} 行</strong>}{error.error}
+    </div>}
   </form>
 }

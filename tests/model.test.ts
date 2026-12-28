@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { axisEnd, DEFAULT_CONFIG, isRadarConfig, projectValue } from "../src/radar/model"
+import { axisEnd, DEFAULT_CONFIG, formatDimensions, isRadarConfig, parseDimensions, projectValue } from "../src/radar/model"
 
 describe("radar geometry", () => {
   const c = { x: 27, y: -49 }
@@ -27,6 +27,22 @@ describe("radar geometry", () => {
   })
 })
 
+describe("plain text dimensions", () => {
+  it("round-trips names with spaces and digits and reads two spreadsheet columns", () => {
+    const dims = [{ name: "成本 2026", value: 0 }, { name: "B 组", value: 100 }, { name: "3", value: 17 }]
+    expect(parseDimensions(formatDimensions(dims))).toEqual({ dims })
+    expect(parseDimensions("成本 2026\t0\r\n  B 组   100\r\n\n3\t17\n")).toEqual({ dims })
+    expect(parseDimensions(formatDimensions(DEFAULT_CONFIG.dims))).toEqual({ dims: DEFAULT_CONFIG.dims })
+  })
+  it("reports the physical line with a problem and rejects a partial set", () => {
+    for (const line of ["无数值", "42", "指标 -1", "a 101", "B 1.2", "成本 1e2", "名字\t多列\t12", "长".repeat(41) + " 5"]) {
+      expect(parseDimensions("甲 10\n\n乙 20\n" + line + "\n丙 30")).toEqual({ line: 4, error: expect.any(String) })
+    }
+    expect(parseDimensions("甲 1\n乙 2")).toHaveProperty("error")
+    expect(parseDimensions("甲 1\n".repeat(13))).toEqual({ line: 13, error: "最多 12 个维度" })
+  })
+})
+
 describe("schema version 1", () => {
   const dims = (n: number) => Array.from({ length: n }, (_, i) => ({
     name: "中文维度 " + i, value: i % 2 === 0 ? 0 : 100,
@@ -39,11 +55,18 @@ describe("schema version 1", () => {
     }
   })
 
+  it("supports only the default polygon grid and native circles", () => {
+    expect(isRadarConfig({ ...DEFAULT_CONFIG, grid: "circle" })).toBe(true)
+    for (const grid of [null, true, 0, "ellipse", ""]) {
+      expect(isRadarConfig({ ...DEFAULT_CONFIG, grid })).toBe(false)
+    }
+  })
+
   it("rejects malformed configuration without coercing input", () => {
     for (const patch of [
       { dims: [] }, { dims: dims(2) }, { dims: dims(13) }, { dims: new Array(3) },
-      { fill: "unknown" }, { levels: 0 }, { levels: 9 }, { levels: 1.5 },
-      { roughness: -1 }, { roughness: 5 }, { color: "red" }, { showValues: "false" },
+      { rounded: "true" }, { fill: "unknown" }, { levels: 0 }, { levels: 9 }, { levels: 1.5 },
+      { roughness: -1 }, { roughness: 5 }, { color: "red" }, { fillColor: "red" }, { showValues: "false" },
     ]) expect(isRadarConfig({ ...DEFAULT_CONFIG, ...patch })).toBe(false)
     for (const patch of [
       { value: NaN }, { value: Infinity }, { value: -1 }, { value: 101 }, { value: 80.5 },
