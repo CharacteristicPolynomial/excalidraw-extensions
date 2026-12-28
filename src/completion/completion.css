@@ -1,0 +1,53 @@
+.xee-completions {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 8;
+}
+.xee-completion {
+  position: absolute;
+  visibility: hidden;
+  width: 290px;
+  padding: 5px;
+  border: 1px solid var(--xee-border);
+  border-radius: 12px;
+  box-shadow: var(--xee-shadow);
+  background: var(--xee-bg);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  pointer-events: auto;
+  user-select: none;
+}
+.xee-completion [role=option] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 62px;
+  gap: 8px;
+  align-items: center;
+  min-height: 37px;
+  padding: 4px 9px;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.xee-completion [role=option]:hover { background: var(--xee-weak); }
+.xee-completion [aria-selected=true], .xee-completion [aria-selected=true]:hover {
+  background: #7465f51f;
+}
+.xee-completion code {
+  font: 14px/1.4 ui-monospace, Consolas, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xee-completion code b { color: var(--xee-accent); }
+.xee-completion code small { font-size: 13px; color: var(--xee-muted); opacity: .8; }
+.xee-completion code + span { color: var(--xee-muted); font-size: 12px; }
+.xee-completion-preview {
+  text-align: center;
+  font: 16px/1.25 system-ui, sans-serif;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.xee-completion-preview .xee-equation { font-size: 15px; }
+.xee-formulas:has(~ .xee-completions .xee-completion) .xee-formula-error { visibility: hidden; }

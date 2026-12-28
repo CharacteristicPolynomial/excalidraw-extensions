@@ -8,8 +8,9 @@ import { DEFAULT_CONFIG } from "../src/radar/model"
 // patches here to test the diff independently of native rendering in Playwright.
 vi.mock("@excalidraw/excalidraw", () => ({
   FONT_FAMILY: { Excalifont: 5 },
-  convertToExcalidrawElements: (shapes: object[]) =>
-    shapes.map((shape, i) => ({ ...shape, id: "new-" + i, isDeleted: false, angle: 0 })),
+  convertToExcalidrawElements: (shapes: { text?: string }[]) =>
+    shapes.map((shape, i) => ({ ...shape, id: "new-" + i, isDeleted: false, angle: 0,
+      ...(shape.text ? { originalText: shape.text, lineHeight: 1.25 } : {}) })),
   newElementWith: (original: object, patch: object) => ({ ...original, ...patch }),
 }))
 
@@ -47,6 +48,7 @@ describe("native .excalidraw fixture", () => {
       const elements = original.map(e => {
         const pos = { x: e.x * 1.5 - 34, y: e.y * 1.5 + 62, width: e.width * 1.5, height: e.height * 1.5 }
         if (e.type === "text") return { ...e, ...pos, fontSize: e.fontSize * 1.5 }
+        if (e.type === "ellipse") return { ...e, ...pos }
         if (e.type !== "line") throw new Error("Unexpected element")
         const points = e.points.map(([x, y]) => [x * 1.5, y * 1.5]) as typeof e.points
         return { ...e, ...pos, points, strokeWidth: 4 }
@@ -71,7 +73,7 @@ describe("native .excalidraw fixture", () => {
     expect(configs[0].fillStyle).toBe("hachure")
     for (const e of elements) {
       expect(e.groupIds).toEqual([groupId])
-      expect(["line", "text"]).toContain(e.type)
+      expect(["line", "text", "ellipse"]).toContain(e.type)
       if (e.type === "line" && role(e).role !== "axis") {
         expect(e.points[0]).toEqual([0, 0])
         expect(e.points.at(-1)).toEqual(e.points[0])
@@ -95,7 +97,7 @@ describe("native .excalidraw fixture", () => {
     expect(restored.members.find(e => e.id === data.id)).toMatchObject({
       type: "line", roundness: null, points: data.type === "line" ? data.points : [],
     })
-    const circles = restored.members.filter(e => e.type === "ellipse")
+    const circles = restored.members.filter(e => e.type === "ellipse" && role(e).role === "ring")
     expect(circles.map(e => e.width)).toEqual([82, 164, 246, 328])
     expect(circles[0].customData!.thirdParty).toEqual({ note: "preserved" })
     for (const change of [{ x: circles[0].x + 1 }, { height: 81 }, { width: 81 }]) {
@@ -141,12 +143,18 @@ describe("native .excalidraw fixture", () => {
     const synced = updateRadar(elements, chart, chart.config, true)
     expect(JSON.stringify(elements)).toBe(saved)
     for (const [i, e] of synced.entries()) {
-      expect(e).toMatchObject({ id: elements[i].id, opacity: 65, strokeWidth: 4, strokeStyle: "dashed" })
+      const { role: part, index } = role(e)
+      const guide = part === "axis" || (part === "ring" && index < 3)
+      const marker = part === "marker"
+      expect(e).toMatchObject({ id: elements[i].id, opacity: guide ? 16 : 65,
+        strokeColor: ["marker", "polygon", "value"].includes(part) ? "#2f9e44" : "#e03131",
+        strokeWidth: marker ? 1 : 4, strokeStyle: marker ? "solid" : "dashed" })
       if (role(e).role === "ring") expect(e.backgroundColor).toBe("transparent")
       else if (role(e).role === "polygon") {
         expect(e.backgroundColor).toBe("#b2f2bb")
         expect(role(e).config).toEqual(chart.config)
-      } else expect(e).toBe(elements[i])
+      } else if (marker) expect(e).toMatchObject({ backgroundColor: "#2f9e44", fillStyle: "solid" })
+      else if (part === "label") expect(e).toBe(elements[i])
     }
     const current = recognizeRadar(synced, groupId)!
     const same = updateRadar(synced, current, current.config, true)

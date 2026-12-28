@@ -8,6 +8,7 @@ export type RadarConfig = {
   fillColor?: string
   levels: number
   grid?: "circle"
+  markers?: boolean
   roughness: number
   fill: "hachure" | "solid" | "cross-hatch" | "zigzag" | "none"
   showValues: boolean
@@ -22,11 +23,30 @@ export const DEFAULT_CONFIG: RadarConfig = {
     { name: "覆盖度", value: 70 },
     { name: "预测能力", value: 55 },
   ],
-  color: "#6741d9",
+  color: "#343a40",
+  fillColor: "#a5d8ff",
   levels: 4,
+  markers: true,
   roughness: 1,
   fill: "hachure",
   showValues: true,
+}
+
+// Pair the four pale 0.18.1 background swatches with legible ink. For a
+// custom pale swatch, bring down the lightness while keeping its hue.
+const accents: Record<string, string> = {
+  "#ffc9c9": "#e03131", "#b2f2bb": "#2f9e44", "#a5d8ff": "#1971c2", "#ffec99": "#e67700",
+}
+
+export function dataColor(config: RadarConfig) {
+  if (!config.markers || config.fill === "none" || !config.fillColor) return config.color
+  const color = config.fillColor.toLowerCase()
+  if (accents[color]) return accents[color]
+  const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
+  const low = Math.min(...rgb), high = Math.max(...rgb)
+  if (low + high <= 270) return color
+  const scale = 100 / Math.max(1, 255 - (low + high) / 2)
+  return "#" + rgb.map(v => Math.round(100 + (v - (low + high) / 2) * scale).toString(16).padStart(2, "0")).join("")
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -46,6 +66,7 @@ export function isRadarConfig(value: unknown): value is RadarConfig {
   }
   return typeof value.color === "string" && /^#[a-f\d]{6}$/i.test(value.color) &&
     value.rounded === undefined && (value.grid === undefined || value.grid === "circle") &&
+    (value.markers === undefined || typeof value.markers === "boolean") &&
     (value.fillColor === undefined || (typeof value.fillColor === "string" && /^#[a-f\d]{6}$/i.test(value.fillColor))) &&
     integer(value.levels, 1, 8) && integer(value.roughness, 0, 2) &&
     (value.fill === "hachure" || value.fill === "solid" ||

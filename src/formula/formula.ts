@@ -5,6 +5,10 @@ import { HTMLHandler } from "@mathjax/src/js/handlers/html/HTMLHandler.js"
 import { TeX } from "@mathjax/src/js/input/tex.js"
 import "@mathjax/src/js/input/tex/ams/AmsConfiguration.js"
 import "@mathjax/src/js/input/tex/color/ColorConfiguration.js"
+import "@mathjax/src/js/input/tex/textmacros/TextMacrosConfiguration.js"
+import { Configuration } from "@mathjax/src/js/input/tex/Configuration.js"
+import { CommandMap } from "@mathjax/src/js/input/tex/TokenMap.js"
+import BaseMethods from "@mathjax/src/js/input/tex/base/BaseMethods.js"
 import { ColorModel } from "@mathjax/src/js/input/tex/color/ColorUtil.js"
 import { SVG } from "@mathjax/src/js/output/svg.js"
 import { STATE } from "@mathjax/src/js/core/MathItem.js"
@@ -16,8 +20,11 @@ import { handwrittenSvg } from "./formel"
 // A private, detached document. No page typesetting, global handler, CDN,
 // auto-loading TeX packages or shared SVG font cache.
 const adaptor = liteAdaptor()
+// Accept \emph directly in math as well as inside a \text argument.
+new CommandMap("xee-emphasis", { emph: [BaseMethods.HBox, null, "italic"] })
+Configuration.create("xee-emphasis", { handler: { macro: ["xee-emphasis"] } })
 const tex = new TeX({
-  packages: ["base", "ams", "color"], maxBuffer: 8192, maxMacros: 1000,
+  packages: ["base", "ams", "color", "textmacros", "xee-emphasis"], maxBuffer: 8192, maxMacros: 1000,
   formatError: (jax: TeX<unknown, unknown, unknown>, error: TexError) => {
     // Each nested argument may have its own cursor. Only trust positions
     // when the parent still contains the unexpanded argument verbatim.
@@ -66,7 +73,7 @@ class FormulaVisitor extends MathMLVisitor {
       if (!layoutAttrs.has(key)) continue
       // Browsers ignore most mathvariant values. Keep distinct alphabets
       // such as blackboard bold and calligraphic in the SVG renderer.
-      if (key === "mathvariant" && value !== "normal" && value !== "italic") this.needsSvg = true
+      if (key === "mathvariant" && value !== "normal" && (value !== "italic" || tag === "mtext")) this.needsSvg = true
       const attr = String(value)
       if ((key === "mathcolor" || key === "mathbackground") && !safeColor(attr)) throw new Error("Invalid color")
       if (attr.length > 512 || /url\s*\(/i.test(attr)) continue

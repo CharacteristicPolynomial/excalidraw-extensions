@@ -129,7 +129,7 @@ export function Overlay({ session }: { session: Session }) {
   const help = !state.openDialog && !state.openSidebar && !state.zenModeEnabled && !state.viewModeEnabled &&
     <ExtensionHelp theme={state.theme} />
   if (!visible) return help
-  return <>{help}<div className="xee-host" ref={host}>
+  return <>{help}<div className="xee-host" data-xee-canvas={session.api.id} ref={host}>
     <div className="xee-layer" key={active.group.groupId} data-theme={state.theme}
       data-xee-follow={state.selectedElementsAreBeingDragged || undefined}
       onPointerDownCapture={event => {
@@ -143,7 +143,7 @@ export function Overlay({ session }: { session: Session }) {
       {active.group.render({
         api: session.api, panel: panel && !state.openSidebar, revision: active.revision,
         menuOpen: !!state.openSidebar,
-        focusCanvas, closePanel: session.closePanel, panelAnchor: session.panelAnchor,
+        focusCanvas, openPanel: session.openPanel, closePanel: session.closePanel, panelAnchor: session.panelAnchor,
         commit: (change, derived) => session.commit(active.revision, change, derived),
       })}
     </div>

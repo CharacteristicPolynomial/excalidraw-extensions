@@ -22,7 +22,14 @@ for (const f of files) {
     continue
   }
   if (f.name === "style.css") assert.match(contents, /data:font\/woff2;base64,/)
-  assert.doesNotMatch(contents, /[a-z]:[\\/]Users[\\/]|\/home\/|\/Users\/|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|github\.com\/|npm_[\w]{20,}|gh[pousr]_[\w]{20,}|_authToken|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i)
+  // Only documentation links to the release. The help dialog shows a plain address.
+  const repo = "github.com/CharacteristicPolynomial/excalidraw-extensions"
+  const release = "https://" + repo + "/releases/tag/v" + pkg.version
+  const offline = "https://" + repo + "/releases/download/v" + pkg.version + "/" + pkg.name + "-playground-" + pkg.version + ".zip"
+  const checked = f.name === "index.js" ? contents.replace('"' + repo + '"', '""')
+    : f.name === "README.md" ? contents.replace("](" + offline + ")", "]()")
+    : f.name === "guide.md" ? contents.replace("](" + release + ")", "]()") : contents
+  assert.doesNotMatch(checked, /[a-z]:[\\/]Users[\\/]|\/home\/|\/Users\/|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|github\.com\/|npm_[\w]{20,}|gh[pousr]_[\w]{20,}|_authToken|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i)
   if (/\.(js|css)$/.test(f.name)) {
     assert.doesNotMatch(contents, /\b(fetch|import|sendBeacon|WebSocket|EventSource|XMLHttpRequest|Worker|importScripts)\s*\(|document\.fonts\??\.load\s*\(|@import\s|url\(\s*["']?https?:/i)
   }
@@ -56,7 +63,7 @@ async function exercise(origin, secure) {
   })
   page.on("pageerror", error => errors.push(error.message))
   await serveAssets(page, origin)
-  await page.goto(origin)
+  await page.goto(origin + "/?floating=0")
   assert.equal(await page.title(), title)
   assert.equal(await page.evaluate(() => window.isSecureContext), secure)
   if (!secure) assert.equal(await page.evaluate(() => typeof crypto.randomUUID), "undefined")
@@ -157,7 +164,10 @@ async function exercise(origin, secure) {
   await page.mouse.click(365, 330)
   const editor = page.getByRole("textbox")
   await editor.waitFor()
-  await page.keyboard.insertText("Area $\\pi r^2$")
+  await page.keyboard.insertText("Area $\\pi")
+  await page.getByRole("option", { name: "\\pi 圆周率" }).waitFor()
+  await page.keyboard.press("Tab")
+  await page.keyboard.insertText(" r^2$")
   assert.equal(await editor.inputValue(), "Area $\\pi r^2$")
   await page.mouse.click(365, 480)
   await editor.waitFor({ state: "hidden" })
@@ -188,6 +198,26 @@ try {
   await exercise("http://127.0.0.1:5177", true)
   await exercise("http://radar.test", false)
   await exercise("https://radar.test", true)
+  const pair = await browser.newPage({ viewport: { width: 1700, height: 900 } })
+  await serveAssets(pair, "http://127.0.0.1:5177")
+  await pair.goto("http://127.0.0.1:5177/?pair=1")
+  const canvases = pair.locator("[data-test-canvas]")
+  await canvases.nth(1).locator(".xee-focus").waitFor({ state: "attached" })
+  for (const index of [0, 1]) {
+    const x = 400 + index * 850
+    await pair.mouse.dblclick(x, 320)
+    const canvas = canvases.nth(index)
+    const field = canvas.locator("textarea.excalidraw-wysiwyg")
+    await field.waitFor()
+    await pair.keyboard.insertText("\\fr")
+    await canvas.getByRole("option", { name: "\\frac 分数" }).waitFor()
+    assert.equal(await pair.getByRole("listbox", { name: "命令补全" }).count(), 1)
+    await pair.keyboard.press("Tab")
+    assert.equal(await field.inputValue(), "$\\frac{}{}$")
+    await pair.mouse.click(x, 530)
+  }
+  await pair.close()
+  console.log("Scoped command completion verified in two canvases")
   // The sample is converted before Excalifont is ready on a cold page.
   const sample = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   await serveAssets(sample, "http://127.0.0.1:5177")

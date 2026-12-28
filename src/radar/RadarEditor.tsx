@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 import { sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw"
 import type { EditContext } from "../core/extensions"
-import { axisEnd, isRadarConfig, MAX_DIMENSIONS, projectValue, type RadarConfig } from "./model"
+import { axisEnd, dataColor, isRadarConfig, MAX_DIMENSIONS, projectValue, type RadarConfig } from "./model"
 import { type Radar, type RingPairs, updateRadar } from "./elements"
 import { Panel } from "./Panel"
 import { Preview } from "./Preview"
@@ -25,7 +25,7 @@ function release(drag: Drag | null) {
   if (drag?.target.hasPointerCapture(drag.id)) drag.target.releasePointerCapture(drag.id)
 }
 
-export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnchor, closePanel, focusCanvas, commit }:
+export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnchor, openPanel, closePanel, focusCanvas, commit }:
   EditContext & { instance: Radar }) {
   const { center, radius, config } = instance
   const [preview, show] = useState<RadarConfig | null>(null)
@@ -83,13 +83,17 @@ export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnc
   // group. Do not rewrite an imported drawing, or add another undo step.
   const first = instance.members.find(e => e.type === "text" &&
     e.customData?.excalidrawExtensions.role === "label" && e.customData.excalidrawExtensions.index === 0)
+  const polygon = instance.members.find(e => e.customData?.excalidrawExtensions.role === "polygon")!
+  const marker = instance.members.find(e => e.customData?.excalidrawExtensions.role === "marker")
+  const ink = dataColor(shown)
   const styleKey = first?.type === "text" ? JSON.stringify([
     first.id, first.fontSize, first.fontFamily, first.textAlign,
-    config.color, config.fill, config.fillColor, config.roughness,
+    config.color, polygon.opacity, polygon.strokeColor, polygon.backgroundColor, config.fill, config.roughness,
+    marker?.backgroundColor, marker?.fillStyle, marker?.strokeWidth, marker?.strokeStyle, marker?.roughness,
     instance.members.find(e => e.customData?.excalidrawExtensions.role === "ring")?.backgroundColor,
   ]) : ""
   const rounded = !!instance.members.find(e => e.customData?.excalidrawExtensions.role === "axis")?.roundness
-  const polygonRounded = !!instance.members.find(e => e.customData?.excalidrawExtensions.role === "polygon")?.roundness
+  const polygonRounded = !!polygon.roundness
   const previousCorners = useRef(rounded)
   const previousPolygon = useRef(polygonRounded)
   const previousStyle = useRef(styleKey)
@@ -179,7 +183,10 @@ export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnc
       drag.current = null
       release(current)
     }
-    if (!current.moved) return
+    if (!current.moved) {
+      if (finish && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) openPanel()
+      return
+    }
     const { index } = current
     const end = axisEnd(center, radius, index, config.dims.length)
     const point = viewportCoordsToSceneCoords(e, api.getAppState())
@@ -196,8 +203,8 @@ export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnc
       const point = axisEnd(center, radius * value / 100, i, shown.dims.length)
       const view = sceneCoordsToViewportCoords({ sceneX: point.x, sceneY: point.y }, state)
       return <button type="button" key={i} data-testid={`radar-handle-${i}`}
-        className="xee-handle" aria-label={`${name} ${value}`} title={`${name} ${value}`}
-        style={{ left: view.x - state.offsetLeft, top: view.y - state.offsetTop, color: shown.color }}
+        className="xee-handle" aria-label={`${name} ${value}`}
+        style={{ left: view.x - state.offsetLeft, top: view.y - state.offsetTop, color: ink }}
         onPointerDown={e => start(e, i)} onPointerMove={e => move(e, false)}
         onPointerUp={e => move(e, true)} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
         onClick={e => {

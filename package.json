@@ -1,7 +1,7 @@
 {
   "name": "excalidraw-extensions",
-  "version": "0.1.4",
-  "description": "Editable radar charts and inline LaTeX formulas for Excalidraw",
+  "version": "0.1.5",
+  "description": "Handwritten math, inline text styles, command completion and editable radar charts for Excalidraw",
   "type": "module",
   "files": [
     "dist/index.js",
@@ -11,6 +11,11 @@
     "dist/CuteNote-OFL.txt",
     "dist/Formel-LICENSE.txt",
     "dist/Formel-THIRD_PARTY.md",
+    "docs/guide.md",
+    "docs/completion.png",
+    "docs/metrics.png",
+    "docs/radar-editor.png",
+    "examples/metrics.excalidraw",
     "examples/radar.excalidraw",
     "examples/formulas.excalidraw"
   ],
@@ -38,6 +43,8 @@
     "test:pack": "node tests/consumer.mjs",
     "try:pack": "node tests/try-pack.mjs",
     "build": "vite build --config vite.lib.ts && tsc -p tsconfig.build.json && vite build",
+    "build:offline": "node scripts/build-offline.mjs",
+    "test:offline": "node tests/offline.mjs",
     "prepack": "vite build --config vite.lib.ts && tsc -p tsconfig.build.json"
   },
   "peerDependencies": {

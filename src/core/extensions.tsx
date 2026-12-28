@@ -19,6 +19,7 @@ export type EditContext = {
   panel: boolean
   panelAnchor: { current: PanelAnchor | null }
   focusCanvas(): void
+  openPanel(): void
   closePanel(): void
   commit(change: (current: Elements) => Elements, derived?: boolean): void
 }

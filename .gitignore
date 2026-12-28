@@ -1,6 +1,7 @@
 node_modules/
 dist/
 playground-dist/
+offline-dist/
 .local/
 *.tgz
 test-results/

@@ -75,7 +75,7 @@ const sample = params.get("math") === "1" ? {
 
 function App() {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
-  const sidebar = params.get("floating") !== "1"
+  const sidebar = params.get("floating") === "0"
   const ext = useExcalidrawExtensions({ api, readOnly: false, sidebar })
   return <div style={{ position: "relative", ${layout} }}>
     <Excalidraw initialData={sample} langCode="zh-CN" excalidrawAPI={setApi} renderTopRightUI={${toolbar}}>
@@ -84,7 +84,11 @@ function App() {
     {ext.overlay}
   </div>
 }
-createRoot(document.getElementById("box")!).render(<StrictMode><App /></StrictMode>)
+createRoot(document.getElementById("box")!).render(<StrictMode>
+  {params.has("pair") ? <div style={{display:"flex"}}>
+    {[0, 1].map(n => <div key={n} data-test-canvas={n} style={{width:"50%"}}><App /></div>)}
+  </div> : <App />}
+</StrictMode>)
 `)
   run(root, "node_modules/typescript/bin/tsc")
   cpSync(file("node_modules/@excalidraw/excalidraw/dist/prod/fonts"), file("public/fonts"), { recursive: true })

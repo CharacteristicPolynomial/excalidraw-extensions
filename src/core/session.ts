@@ -100,13 +100,17 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
       publish({ active, view, panel })
     }
   }
+  function openPanel() {
+    if (!snapshot.active || snapshot.panel || api.getAppState().openSidebar) return
+    publish({ ...snapshot, panel: true })
+  }
   function closePanel() {
     if (!snapshot.active || !snapshot.panel) return
     focusToolbar()
     publish({ ...snapshot, panel: false })
   }
   return {
-    api, registry, closePanel, toolbar, panelAnchor,
+    api, registry, openPanel, closePanel, toolbar, panelAnchor,
     subscribe(fn: () => void) {
       listeners.add(fn)
       return () => { listeners.delete(fn) }
@@ -116,7 +120,7 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
       connected = true
       const unsubscribe = api.onChange(sync)
       const disconnectPicking = connectPicking(api, registry, () =>
-        snapshot.active?.extension.pick ? snapshot.active.group : null)
+        snapshot.active?.extension.pick ? snapshot.active.group : null, openPanel)
       sync(api.getSceneElements(), api.getAppState())
       return () => {
         connected = false

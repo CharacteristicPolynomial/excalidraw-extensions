@@ -31,6 +31,7 @@ export function InlineField({ element, state, field, onFinish, onPreview }: {
     node.focus({ preventScroll: true })
     node.select()
     function outside(e: PointerEvent) {
+      if (e.target instanceof Element && e.target.closest(".xee-completion")) return
       if (e.target !== node && document.activeElement === node) node.blur()
     }
     document.addEventListener("pointerdown", outside, true)
@@ -43,7 +44,8 @@ export function InlineField({ element, state, field, onFinish, onPreview }: {
     onFinish(!cancel && valid ? value : null, advance)
   }
   const available = Math.max(42, room)
-  return <input ref={input} className="xee-inline" type="text" autoComplete="off" spellCheck={false}
+  return <input ref={input} className="xee-inline" data-xee-complete={numeric ? undefined : "label"}
+    type="text" autoComplete="off" spellCheck={false}
     aria-label={`原位修改${numeric ? "数值" : "名称"} ${field.index + 1}`}
     aria-invalid={!valid} inputMode={numeric ? "numeric" : "text"}
     maxLength={numeric ? 3 : 40} value={value}

@@ -5,8 +5,7 @@ export const sourceLimit = 4096
 
 // One pass over the native source. Keep both escaped dollar signs and
 // unmatched delimiters literal, including normal writing about prices.
-export function parseMath(text: string): Run[] | null {
-  if (!text || text.length > sourceLimit || !/[$]|\\[[(]/.test(text)) return null
+function scan(text: string) {
   const runs: Run[] = []
   const token = /\\(?:[()[\]$\\])|\$\$?/g
   let from = 0
@@ -31,6 +30,19 @@ export function parseMath(text: string): Run[] | null {
       if (close) open = { at: i, end: i + mark.length, close, display: mark === "$$" || mark === "\\[" }
     }
   }
+  return { runs, open, from }
+}
+
+export function inMath(prefix: string) {
+  const { open } = scan(prefix)
+  return !!open && (open.display || !prefix.slice(open.end).includes("\n"))
+}
+
+export function parseMath(text: string): Run[] | null {
+  if (!text || text.length > sourceLimit || !/[$]|\\[[(]/.test(text)) return null
+  const parsed = scan(text)
+  const { runs, open } = parsed
+  let from = parsed.from
   // An isolated price or a literal dollar is ordinary text. Only diagnose
   // an unclosed single $ when the content looks like a formula.
   if (open && (open.close !== "$" || /^[a-zA-Z\\π][^\n]*[\\^_=+{}]/.test(text.slice(open.end)))) {

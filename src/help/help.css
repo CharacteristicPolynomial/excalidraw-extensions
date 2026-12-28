@@ -25,11 +25,19 @@
 .xee-guide header span { font-size: 14px; color: var(--xee-muted); }
 .xee-guide header span::before { content: "/"; margin-right: 10px; opacity: .5; }
 .xee-guide header button { margin-left: auto; font-size: 22px; justify-content: center; width: 32px; height: 32px; }
+.xee-repository {
+  color: var(--xee-muted); font-size: 12px; text-align: center; padding: 8px 12px;
+  user-select: all; cursor: text; overflow-wrap: anywhere; border-top: 1px solid var(--xee-border);
+}
+@media (max-width: 400px) {
+  .xee-guide header { padding: 10px; gap: 6px; }
+  .xee-guide header span { display: none; }
+}
 .xee-guide-content { flex: 1; display: flex; min-height: 0; }
 .xee-guide nav { padding: 18px 12px; width: 160px; overflow-y: auto; border-right: 1px solid var(--xee-border); }
 .xee-guide nav button { width: 100%; padding: 10px 14px; margin-bottom: 3px; white-space: nowrap; }
 .xee-guide button:hover { background: var(--xee-weak); }
-.xee-guide-page { min-width: 0; flex: 1; padding: 18px 19px 0; }
+.xee-guide-page { position: relative; min-width: 0; flex: 1; padding: 18px 19px 0; }
 .xee-guide-page input {
   background: var(--xee-weak); color: inherit; border: 1px solid transparent; border-radius: 8px;
   font: inherit; padding: 9px 12px; width: 100%; outline: none;
@@ -46,7 +54,11 @@
 .xee-guide-row > svg { color: var(--xee-muted); opacity: .65; }
 .xee-guide-row:hover > svg { color: var(--xee-accent); opacity: 1; }
 .xee-example { font-size: 19px; text-align: center; overflow-x: auto; padding: 2px; }
-.xee-guide footer { padding: 11px 8px 13px; border-top: 1px solid var(--xee-border); color: var(--xee-muted); font-size: 12px; }
+.xee-guide-page [role=status] {
+  position: absolute; bottom: 14px; align-self: center; pointer-events: none;
+  background: var(--xee-fg); color: var(--xee-bg); font-size: 12px; border-radius: 8px;
+}
+.xee-guide-page [role=status]:not(:empty) { padding: 6px 12px; }
 .xee-guide .xee-guide-more { margin: 6px auto; padding: 7px 12px; color: var(--xee-accent); }
 @media (max-width: 600px) {
   .xee-guide-content { flex-direction: column; }

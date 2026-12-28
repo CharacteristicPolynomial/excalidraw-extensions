@@ -1,7 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { equation } from "../formula/formula"
-import { Glyphs } from "../formula"
-import { parseMath } from "../formula/parse"
+import { layoutText, TextParts } from "../text"
 import { symbols, topics } from "./commands"
 
 function Book() {
@@ -13,10 +11,9 @@ function Book() {
 }
 
 const Preview = memo(function Preview({ source }: { source: string }) {
-  const runs = useMemo(() => parseMath(source) ?? [], [source])
+  const layout = useMemo(() => layoutText(source, true), [source])
   return <span className="xee-example" aria-hidden="true">
-    {runs.map((run, i) => run.kind === "math" ?
-      <Glyphs key={i} equation={equation(run.value, runs.length === 1 || run.display, true)} /> : run.value)}
+    {layout ? <TextParts layout={layout} /> : source}
   </span>
 })
 
@@ -68,7 +65,7 @@ function HelpDialog({ close }: { close(): void }) {
   async function copy(source: string, button: HTMLButtonElement) {
     try {
       await navigator.clipboard.writeText(source)
-      setNotice("已复制，按 T 后粘贴")
+      setNotice("已复制")
     } catch {
       // On plain HTTP the clipboard API can be unavailable. Select the
       // literal example in the dialog so the user can use native copy.
@@ -78,7 +75,7 @@ function HelpDialog({ close }: { close(): void }) {
       const selection = window.getSelection()
       selection?.removeAllRanges()
       selection?.addRange(range)
-      setNotice("已选中，请用系统复制快捷键")
+      setNotice("自动复制失败，已选中原文")
     }
   }
   return <dialog ref={dialog} aria-label="扩展帮助" className="xee-help-dialog notranslate"
@@ -92,22 +89,22 @@ function HelpDialog({ close }: { close(): void }) {
     onCancel={close} onClick={e => { if (e.target === e.currentTarget) close() }}>
     <div className="xee-guide">
       <header>
-        <Book /><strong>扩展帮助</strong><span>数学公式</span>
+        <Book /><strong>扩展帮助</strong><span>文字与公式</span>
         <button type="button" aria-label="关闭扩展帮助" onClick={close}>×</button>
       </header>
       <div className="xee-guide-content">
-        <nav aria-label="数学公式章节">{sections.map((name, i) =>
+        <nav aria-label="文字与公式章节">{sections.map((name, i) =>
           <button key={name} type="button" aria-pressed={!query && section === i}
             onClick={() => { select(i); setSearch("") }}>{name}</button>)}</nav>
         <div className="xee-guide-page">
-          <input type="search" aria-label="搜索数学命令" placeholder="搜索命令或中文名称，如 frac、积分"
+          <input type="search" aria-label="搜索数学命令" placeholder="搜索命令或中文名称"
             value={search} onChange={e => setSearch(e.target.value)} />
           <div ref={list} className="xee-guide-list">
             {!query && topic && "intro" in topic && <p>{topic.intro}</p>}
-            {!matches.length && <p>未找到示例。试试命令名或「符号表」。</p>}
+            {!matches.length && <p>未找到示例</p>}
             {matches.slice(0, limit).map(({ name, source }) =>
               <button className="xee-guide-row" type="button" key={name + source}
-                title="复制示例" aria-label={"复制 " + source} onClick={e => copy(source, e.currentTarget)}>
+                aria-label={"复制 " + source} onClick={e => copy(source, e.currentTarget)}>
                 <span>{name !== "符号" && <small>{name}</small>}<code>{source}</code></span>
                 <Preview source={source} />
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -118,9 +115,10 @@ function HelpDialog({ close }: { close(): void }) {
             {matches.length > limit && <button className="xee-guide-more" type="button"
               onClick={() => setLimit(limit + 48)}>显示更多</button>}
           </div>
-          <footer role="status">{notice || "点击示例复制　·　MathJax + Formel"}</footer>
+          <div role="status">{notice}</div>
         </div>
       </div>
+      <small className="xee-repository">github.com/CharacteristicPolynomial/excalidraw-extensions</small>
     </div>
   </dialog>
 }

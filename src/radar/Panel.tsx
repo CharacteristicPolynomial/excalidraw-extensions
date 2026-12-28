@@ -56,6 +56,7 @@ export function Panel({ state, chart, anchor, draft, change, revision, preview, 
     // A host toolbar may prevent the normal focus change on mouse down.
     // Finish the field before a save/export handler reads the native scene.
     function blurOutside(e: Event) {
+      if (e.target instanceof Element && e.target.closest(".xee-completion")) return
       const field = input.current
       if (field && field !== e.target && document.activeElement === field) field.blur()
     }
@@ -78,7 +79,7 @@ export function Panel({ state, chart, anchor, draft, change, revision, preview, 
     onSubmit={e => e.preventDefault()}>
     <div className="xee-fields">
       <div className="xee-options">
-        <button type="button" className="xee-close" aria-label="关闭面板" title="关闭面板" onClick={close}>
+        <button type="button" className="xee-close" aria-label="关闭面板" onClick={close}>
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
             <path d="m4 4 8 8M4 12l8-8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
@@ -106,7 +107,7 @@ export function Panel({ state, chart, anchor, draft, change, revision, preview, 
         </button>
       </div>
       <div className="xee-batch">
-        <textarea ref={input} aria-label="维度文本" aria-invalid={!!error}
+        <textarea ref={input} data-xee-complete="batch" aria-label="维度文本" aria-invalid={!!error}
           aria-describedby={error ? errorId : undefined} rows={MAX_DIMENSIONS}
           autoComplete="off" spellCheck={false} wrap="off" value={edit?.text ?? formatDimensions(draft.dims)}
           placeholder="每行一项，名称和数值用空格分隔"

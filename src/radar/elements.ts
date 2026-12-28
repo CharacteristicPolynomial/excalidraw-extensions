@@ -2,7 +2,8 @@ import { convertToExcalidrawElements, FONT_FAMILY, newElementWith } from "@excal
 import type {
   ExcalidrawElement as Element, ExcalidrawLinearElement as Line, TextAlign, ExcalidrawTextElement as Text,
 } from "@excalidraw/excalidraw/element/types"
-import { axisEnd, isRadarConfig, type Point, type RadarConfig } from "./model"
+import { axisEnd, dataColor, isRadarConfig, type Point, type RadarConfig } from "./model"
+import { measureRichText } from "../text"
 
 export type Radar = {
   groupId: string
@@ -13,12 +14,11 @@ export type Radar = {
 }
 
 type Role =
-  | { role: "axis" | "ring" | "label" | "value"; index: number }
+  | { role: "axis" | "ring" | "label" | "value" | "marker"; index: number }
   | { role: "polygon"; config: RadarConfig }
 
 type Shape = {
   tag: Role
-  strokeColor: string
 } & ({
   type: "ellipse"
   center: Point
@@ -35,7 +35,7 @@ type Shape = {
   fontSize: number
   fontFamily: Text["fontFamily"]
   textAlign: TextAlign
-  coldWidth?: number
+  bounds?: { width: number; height: number }
   pairWidth: number
 })
 
@@ -43,6 +43,11 @@ const key = (tag: Role) => tag.role === "polygon" ? "polygon" : tag.role + tag.i
 const metadata = (e: Element) => e.customData?.excalidrawExtensions
 
 export const DEFAULT_RADIUS = 164
+
+function guideOpacity(tag: Role, levels: number, opacity: number) {
+  return tag.role === "axis" || (tag.role === "ring" && tag.index < levels - 1)
+    ? Math.round(opacity * 0.24) : opacity
+}
 
 // Excalifont digit advances in thousandths of an em, measured at 0.18.1.
 // A cold browser otherwise measures all digits with the same fallback width.
@@ -55,8 +60,8 @@ function coldDigitWidth(text: string, family: Text["fontFamily"], size: number) 
 }
 
 function layout(config: RadarConfig, center: Point, radius: number,
-  parts = new Map<string, Element>(), reading = false): Shape[] {
-  const { dims, levels, showValues, color } = config
+  parts = new Map<string, Element>(), reading = false, restyle = false): Shape[] {
+  const { dims, levels, showValues } = config
   const shapes: Shape[] = []
   const vertex = (i: number, ratio = 1) => axisEnd(center, radius * ratio, i, dims.length)
   const ends = dims.map((_, i) => vertex(i))
@@ -78,12 +83,17 @@ function layout(config: RadarConfig, center: Point, radius: number,
     const ref = current ?? base
     const fontFamily = ref?.fontFamily ?? FONT_FAMILY.Excalifont
     const fontSize = ref?.fontSize ?? size * scale
-    const reuse = reading || current?.text === text
-    const coldWidth = reuse ? undefined : coldDigitWidth(text, fontFamily, fontSize)
-    const width = reuse ? current?.width ?? 0 : coldWidth ??
+    const lineHeight = ref?.lineHeight ?? 1.25
+    const unchanged = current?.text === text
+    const rich = reading || (unchanged && !restyle) ? undefined : measureRichText(text, fontFamily, fontSize, lineHeight)
+    if (reading || (unchanged && !rich)) {
+      return { fontFamily, fontSize, width: current?.width ?? 0, height: current?.height ?? 0, bounds: current }
+    }
+    const coldWidth = coldDigitWidth(text, fontFamily, fontSize)
+    const width = rich?.width ?? coldWidth ??
       convertToExcalidrawElements([{ type: "text", text, x: 0, y: 0, fontFamily, fontSize }])[0].width
-    const height = fontSize * (ref?.lineHeight ?? 1.25)
-    return { fontSize, fontFamily, width, height, coldWidth }
+    const height = rich?.height ?? fontSize * lineHeight
+    return { fontSize, fontFamily, width, height, bounds: rich ?? (coldWidth ? { width, height } : undefined) }
   }
 
   for (let index = 0; index < levels; index++) {
@@ -91,7 +101,7 @@ function layout(config: RadarConfig, center: Point, radius: number,
     const ratio = (index + 1) / levels
     const style = {
       tag: { role: "ring" as const, index },
-      strokeColor: outer ? "#343a40" : "#ced4da", strokeWidth: outer ? 1.8 : 1,
+      strokeWidth: outer ? 1.8 : 1,
     }
     if (config.grid === "circle") {
       shapes.push({ ...style, type: "ellipse", center, radius: radius * ratio })
@@ -103,13 +113,19 @@ function layout(config: RadarConfig, center: Point, radius: number,
   ends.forEach((end, index) => {
     shapes.push({
       type: "line", tag: { role: "axis", index }, vertices: [center, end],
-      strokeColor: "#c1c7d0", strokeWidth: 1,
+      strokeWidth: 1,
     })
   })
   const polygon = dims.map((dim, i) => vertex(i, dim.value / 100))
   shapes.push({
     type: "line", tag: { role: "polygon", config }, vertices: [...polygon, polygon[0]],
-    strokeColor: color, strokeWidth: 2,
+    strokeWidth: 2,
+  })
+  if (config.markers) polygon.forEach((point, index) => {
+    shapes.push({
+      type: "ellipse", tag: { role: "marker", index }, center: point,
+      radius: 4.6 * scale, strokeWidth: 1,
+    })
   })
 
   ends.forEach((end, index) => {
@@ -135,8 +151,7 @@ function layout(config: RadarConfig, center: Point, radius: number,
       const x0 = inline ? left + dx : x - (side > 0 ? 0 : side < 0 ? m.width : m.width / 2)
       shapes.push({
         type: "text", tag: { role, index }, text, textAlign, fontFamily: m.fontFamily, fontSize: m.fontSize, pairWidth,
-        anchor: { x: anchorX(x0, m.width, textAlign), y: y + dy }, coldWidth: m.coldWidth,
-        strokeColor: role === "value" ? color : "#212529",
+        anchor: { x: anchorX(x0, m.width, textAlign), y: y + dy }, bounds: m.bounds,
       })
     }
     addText("label", name, a, 0, stacked && showValues ? -12 * scale : 0)
@@ -146,9 +161,19 @@ function layout(config: RadarConfig, center: Point, radius: number,
 }
 
 function fill(config: RadarConfig) {
-  return config.fill === "none"
-    ? { backgroundColor: "transparent", fillStyle: "hachure" as const }
-    : { backgroundColor: config.fillColor ?? config.color, fillStyle: config.fill }
+  if (config.fill === "none") return { backgroundColor: "transparent", fillStyle: "hachure" as const }
+  const color = config.fillColor ?? config.color
+  const tint = config.markers && color.toLowerCase() === dataColor(config).toLowerCase()
+  return { backgroundColor: tint ? color + "7a" : color, fillStyle: config.fill }
+}
+
+function stroke(tag: Role, frame: string, ink: string) {
+  return tag.role === "polygon" || tag.role === "marker" || tag.role === "value" ? ink : frame
+}
+
+function markerStyle(color: string) {
+  return { backgroundColor: color, fillStyle: "solid" as const, strokeWidth: 1,
+    strokeStyle: "solid" as const }
 }
 
 function size(vertices: Point[]) {
@@ -158,10 +183,12 @@ function size(vertices: Point[]) {
 }
 
 function materialize(shapes: Shape[], config: RadarConfig, groupId: string): Element[] {
+  const ink = dataColor(config)
   const native = convertToExcalidrawElements(shapes.map(shape => {
     const shared = {
       groupIds: [groupId],
-      strokeColor: shape.strokeColor,
+      strokeColor: stroke(shape.tag, config.color, ink),
+      opacity: guideOpacity(shape.tag, config.levels, 100),
       roughness: config.roughness,
       customData: { excalidrawExtensions: { kind: "radar", schemaVersion: 1, ...shape.tag } },
     }
@@ -176,6 +203,7 @@ function materialize(shapes: Shape[], config: RadarConfig, groupId: string): Ele
       return {
         ...shared, type: shape.type, x: center.x - radius, y: center.y - radius,
         width: 2 * radius, height: 2 * radius, strokeWidth: shape.strokeWidth,
+        ...(shape.tag.role === "marker" ? markerStyle(ink) : {}),
       }
     }
     const { x, y } = shape.vertices[0]
@@ -188,9 +216,10 @@ function materialize(shapes: Shape[], config: RadarConfig, groupId: string): Ele
   // Standalone conversion starts at a0. Let Excalidraw assign scene-local indices.
   return native.map((e, i) => {
     const shape = shapes[i]
-    if (shape.type === "text" && shape.coldWidth !== undefined && e.type === "text") {
+    if (shape.type === "text" && shape.bounds && e.type === "text") {
       const shift = shape.textAlign === "center" ? 0.5 : shape.textAlign === "right" ? 1 : 0
-      return { ...e, index: null, x: shape.anchor.x - shift * shape.coldWidth, width: shape.coldWidth }
+      const { width, height } = shape.bounds
+      return { ...e, index: null, x: shape.anchor.x - shift * width, y: shape.anchor.y - height / 2, width, height }
     }
     return { ...e, index: null }
   })
@@ -211,6 +240,8 @@ function matches(e: Element, shape: Shape, radius: number, reading = false, font
     if (e.type !== "text" || e.text !== shape.text || e.originalText !== shape.text ||
         e.containerId || !e.autoResize || e.width <= 0 || e.height <= 0 ||
         !Number.isFinite(e.fontSize) || e.fontSize <= 0 || !Number.isFinite(e.lineHeight)) return false
+    if (shape.bounds && (Math.abs(e.width - shape.bounds.width) > epsilon ||
+        Math.abs(e.height - shape.bounds.height) > epsilon)) return false
     // Native font changes keep one edge or the centre fixed. Allow the temporary
     // offset until the pair is laid out again in the new metrics.
     const x = e.x + e.width * (shape.textAlign === "center" ? 0.5 : shape.textAlign === "right" ? 1 : 0)
@@ -251,7 +282,7 @@ export function recognizeRadar(elements: readonly Element[], groupId: string, re
     if (e.groupIds.length !== 1 || e.locked || e.angle !== 0 ||
         tag?.kind !== "radar" || tag.schemaVersion !== 1) return null
     if (tag.role !== "polygon" && ("config" in tag || !Number.isInteger(tag.index) ||
-        !["axis", "ring", "label", "value"].includes(tag.role))) return null
+        !["axis", "ring", "label", "value", "marker"].includes(tag.role))) return null
     if (parts.has(key(tag))) return null
     parts.set(key(tag), e)
   }
@@ -285,16 +316,19 @@ export function recognizeRadar(elements: readonly Element[], groupId: string, re
     if (!member || !matches(member, shape, radius, true, reflow || fontChange)) return null
   }
   // The file can be edited by vanilla Excalidraw without this library. Resolve
-  // visual controls from the live polygon. Merely opening a file never edits it.
-  const color = /^#[a-f\d]{6}$/i.test(polygon.strokeColor) ? polygon.strokeColor : config.color
+  // the frame from an axis and data from the polygon. Older charts used
+  // the polygon for both, and are never recolored just by opening a file.
+  const frame = config.markers ? axis.strokeColor : polygon.strokeColor
+  const color = /^#[a-f\d]{6}$/i.test(frame) ? frame : config.color
   const live: RadarConfig = {
     ...visual,
     color,
     fill: polygon.backgroundColor === "transparent" ? "none" : polygon.fillStyle,
     roughness: polygon.roughness,
   }
-  if (polygon.backgroundColor !== color && /^#[a-f\d]{6}$/i.test(polygon.backgroundColor)) {
-    live.fillColor = polygon.backgroundColor
+  const background = polygon.backgroundColor
+  if (/^#[a-f\d]{6}(?:7a)?$/i.test(background) && (config.markers || background !== color)) {
+    live.fillColor = background.slice(0, 7)
   } else delete live.fillColor
   return { groupId, config: isRadarConfig(live) ? live : config, center, radius, members }
 }
@@ -364,15 +398,25 @@ export function updateRadar(elements: readonly Element[], radar: Radar, config: 
   pairs?: RingPairs): Element[] {
   if (!isRadarConfig(config)) throw new Error("Invalid radar configuration")
   const existing = new Map(radar.members.map(e => [key(metadata(e)), e]))
-  const shapes = layout(config, radar.center, radar.radius, existing)
+  const shapes = layout(config, radar.center, radar.radius, existing, false, nativeStyleChange)
   const recolor = radar.config.color !== config.color
   const refill = radar.config.fill !== config.fill || config.fillColor !== radar.config.fillColor
   const newLevels = config.levels !== radar.config.levels
+  const polygon = existing.get("polygon")!
+  const ink = dataColor(config)
+  const palette = config.markers && (nativeStyleChange || recolor || refill)
+  const opacity = (tag: Role) => guideOpacity(tag, config.levels, polygon.opacity)
+  const syncFill = refill || recolor || (palette && polygon.backgroundColor !== fill(config).backgroundColor)
   const changed = shapes.filter(shape => {
     const old = existing.get(key(shape.tag))
     if (!old || !matches(old, shape, radar.radius)) return true
-    if (shape.tag.role === "polygon") return !!old.roundness || JSON.stringify(config) !== JSON.stringify(metadata(old).config)
+    if (palette && (old.strokeColor !== stroke(shape.tag, config.color, ink) || old.opacity !== opacity(shape.tag))) return true
+    if (shape.tag.role === "polygon") return syncFill || !!old.roundness || JSON.stringify(config) !== JSON.stringify(metadata(old).config)
     if (shape.tag.role === "ring") return newLevels || (nativeStyleChange && old.backgroundColor !== "transparent")
+    if (shape.tag.role === "marker" && nativeStyleChange) {
+      const style = markerStyle(ink)
+      return Object.entries(style).some(([k, value]) => old[k as keyof typeof style] !== value)
+    }
     return shape.tag.role === "value" && recolor
   })
   function styled(next: Element): Element {
@@ -388,8 +432,14 @@ export function updateRadar(elements: readonly Element[], radar: Radar, config: 
     }
     if (!template) return next
     const style = nativeStyle(template)
+    if (tag.role === "marker") Object.assign(style, markerStyle(ink))
+    if (palette) {
+      style.strokeColor = stroke(tag, config.color, ink)
+      style.opacity = opacity(tag)
+    }
+    if ((recolor && tag.role === "polygon") || (tag.role === "value" && (recolor || !old))) style.strokeColor = ink
     if (tag.role === "polygon") {
-      if (refill || recolor) Object.assign(style, fill(config))
+      if (syncFill) Object.assign(style, fill(config))
       style.roughness = config.roughness
     }
     if (tag.role === "polygon" || tag.role === "ring") style.roundness = null
@@ -402,9 +452,6 @@ export function updateRadar(elements: readonly Element[], radar: Radar, config: 
     // The inspector paints all closed lines at once. Grid rings must remain
     // transparent so a solid fill can't hide the inner grid and the axes.
     if (tag.role === "ring" && (nativeStyleChange || newLevels)) style.backgroundColor = "transparent"
-    if ((recolor && tag.role === "polygon") || (tag.role === "value" && (recolor || !old))) {
-      style.strokeColor = config.color
-    }
     return { ...next, ...style }
   }
   const replacements = new Map(materialize(changed, config, radar.groupId).map(e => [key(metadata(e)), styled(e)]))

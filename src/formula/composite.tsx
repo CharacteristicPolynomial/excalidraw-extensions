@@ -128,7 +128,8 @@ export function SceneSlice({ api, slice, zoom }: {
     })
     void exportToSvg({
       elements, files, skipInliningFonts: true, exportPadding: padding, reuseImages: false,
-      renderEmbeddables: false, appState: { exportBackground: false, exportWithDarkMode: false },
+      // Scene coordinates and overlay offsets are in CSS pixels, including on HiDPI screens.
+      renderEmbeddables: false, appState: { exportScale: 1, exportBackground: false, exportWithDarkMode: false },
     }).then((svg: SVGSVGElement) => {
       if (!live) return
       // No remote references from an imported drawing may enter this layer.
@@ -180,10 +181,16 @@ export function useComposition(root: RefObject<HTMLDivElement>, api: ExcalidrawI
       const source = parseFloat(getComputedStyle(node, "::before").width)
       const extra = Number.isFinite(source) ? Math.max(0, source - e.width) * state.zoom.value : 0
       const anchor = e.textAlign === "right" ? 1 : e.textAlign === "center" ? 0.5 : 0
-      const left = Math.floor(Math.min(ink.left, rect.left - extra * anchor)) - 1
-      const right = Math.ceil(Math.max(ink.right, rect.right + extra * (1 - anchor))) + 1
-      const top = Math.floor(Math.min(ink.top, rect.top)) - 1
-      const bottom = Math.ceil(Math.max(ink.bottom, rect.bottom)) + 1
+      // Fitting shrinks the selection, but native canvas still paints each
+      // source line at its original line height, even below the fitted box.
+      const lines = e.text.split(/\r\n?|\n/).length
+      const overflow = Math.max(0, lines * e.fontSize * e.lineHeight - e.height) * state.zoom.value
+      const dx = -Math.sin(e.angle) * overflow
+      const dy = Math.cos(e.angle) * overflow
+      const left = Math.floor(Math.min(ink.left, rect.left - extra * anchor + Math.min(0, dx))) - 1
+      const right = Math.ceil(Math.max(ink.right, rect.right + extra * (1 - anchor) + Math.max(0, dx))) + 1
+      const top = Math.floor(Math.min(ink.top, rect.top + Math.min(0, dy))) - 1
+      const bottom = Math.ceil(Math.max(ink.bottom, rect.bottom + Math.max(0, dy))) + 1
       boxes.push({ left, right, top, bottom })
       parts.push("M" + (left - origin.left) + " " + (top - origin.top) +
         "H" + (right - origin.left) + "V" + (bottom - origin.top) + "H" + (left - origin.left) + "Z")

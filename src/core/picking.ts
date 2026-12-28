@@ -18,7 +18,7 @@ export function selectGroup(elements: Elements, id: string) {
 }
 
 export function connectPicking(api: ExcalidrawImperativeAPI, registry: readonly Extension[],
-  activeGroup: () => Group | null) {
+  activeGroup: () => Group | null, openPanel: () => void) {
   let connected = true
   let start: PointerDownState | null = null
   let tap: Pick<PointerEvent, "target" | "clientX" | "clientY"> | null = null
@@ -49,7 +49,10 @@ export function connectPicking(api: ExcalidrawImperativeAPI, registry: readonly 
       const state = api.getAppState()
       if (selectionBlocked(state) || state.contextMenu) return
       if (Object.keys(state.selectedElementIds).length) {
-        if (activeGroup()?.members.some(e => e.id === hit.element?.id)) tap = { target, clientX, clientY }
+        if (activeGroup()?.members.some(e => e.id === hit.element?.id)) {
+          tap = { target, clientX, clientY }
+          openPanel()
+        }
         return
       }
       if (hit.element && !hit.hasHitCommonBoundingBoxOfSelectedElements) return
@@ -62,6 +65,7 @@ export function connectPicking(api: ExcalidrawImperativeAPI, registry: readonly 
           appState: selectGroup(group.members, group.groupId),
           captureUpdate: CaptureUpdateAction.NEVER,
         })
+        if (activeGroup()?.groupId === group.groupId) openPanel()
         break
       }
     })

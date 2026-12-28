@@ -1,3 +1,25 @@
+# v0.1.5 验收记录
+
+在 Windows 和 Edge 上验证，使用 Node.js 22.23.2、npm 10.9.8、React / ReactDOM 18.3.1 和 Excalidraw 0.18.1。
+
+| 范围 | 结果 |
+| --- | --- |
+| 源码 | 从暂存文件导出到干净目录，`npm ci`、类型检查、30 项单元测试、组件库和演示页构建均通过。 |
+| 画布 | 62 项 Edge 测试通过。移除反馈链接后，复测帮助、回车补全和重开雷达图面板，3 项通过。 |
+| 离线版 | `npm run build:offline` 和 `npm run test:offline` 通过。将发布 ZIP 解压到另一目录后再次断网冷启动，验证补全、分式、雷达图、本地保存、重载、帮助及示例导入和导出。除入口 HTML 外，没有读取其他页面资源，也没有 HTTP 请求或 WebSocket 连接。 |
+| React 组件包 | 独立项目安装 tgz，核对 16 个文件、授权、类型和样式。验证本机、模拟 HTTP 和 HTTPS、双画布补全隔离与首次公式渲染。最终排版调整后逐文件比较，只有 README 变动。 |
+
+单文件版的测试结论只覆盖上述场景。通过网址打开的演示页会加载网站资源。第三方宿主、联网素材库和主动打开的外部链接不在离线测试范围内。原生 PNG、SVG 导出仍使用文字源码。
+
+### 发布文件 SHA-256
+
+```text
+4a6ba3741738ebb66f6220ec530b6aa69d0bef494d600934f437ff8f11529ce8  excalidraw-extensions-playground-0.1.5.zip
+7b782fcf4f2674e622865e4771baf3d1211e74fa62d71c66e50a3900d4e87d4c  excalidraw-extensions-0.1.5.tgz
+```
+
+---
+
 # v0.1.4 验收记录
 
 项目内全新目录执行 `npm ci`、`npm run typecheck`、`npm test` 和 `npm run build` 均通过。24 项单元测试、50 项 Edge 交互测试、`npm pack` 和 `npm run test:pack` 通过。浏览器测试使用 `npm run dev` 的本机画布，包含 32 项雷达图与工具交互测试和 18 项公式相关测试。

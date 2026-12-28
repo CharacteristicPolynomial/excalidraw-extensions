@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest"
-import { axisEnd, DEFAULT_CONFIG, formatDimensions, isRadarConfig, parseDimensions, projectValue } from "../src/radar/model"
+import { axisEnd, dataColor, DEFAULT_CONFIG, formatDimensions, isRadarConfig, parseDimensions, projectValue } from "../src/radar/model"
+
+it("pairs native swatches and custom light colors with legible data ink", () => {
+  const ink = (fillColor: string) => dataColor({ ...DEFAULT_CONFIG, fillColor })
+  expect(["#ffc9c9", "#B2F2BB", "#a5d8ff", "#ffec99"].map(ink))
+    .toEqual(["#e03131", "#2f9e44", "#1971c2", "#e67700"])
+  expect(ink("#abcdef")).toMatch(/^#[a-f0-9]{6}$/)
+  expect(ink("#abcdef")).not.toBe("#abcdef")
+  expect(ink("#553399")).toBe("#553399")
+  expect(dataColor({ ...DEFAULT_CONFIG, fill: "none" })).toBe(DEFAULT_CONFIG.color)
+  expect(dataColor({ ...DEFAULT_CONFIG, markers: undefined })).toBe(DEFAULT_CONFIG.color)
+})
 
 describe("radar geometry", () => {
   const c = { x: 27, y: -49 }
