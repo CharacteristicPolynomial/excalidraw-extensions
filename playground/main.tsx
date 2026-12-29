@@ -17,6 +17,7 @@ const languageKey = "excalidraw-extensions.playground.language"
 const choices = languages.filter(lang => Object.hasOwn(locales, lang.code))
 
 function initialLanguage() {
+  if (gallery) return localeFor(navigator.language)
   try {
     const saved = localStorage.getItem(languageKey)
     if (saved && Object.hasOwn(locales, saved)) return localeFor(saved)
@@ -46,19 +47,9 @@ function Tool({ name, m, title, onClick }: {
   </button>
 }
 
-function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataState | null; warning?: "startupError" }) {
-  const [language, setLanguage] = useState(initialLanguage)
-  const m = locales[language]
-  useEffect(() => { document.title = m.pageTitle }, [m])
-  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
-  const [readOnly, setReadOnly] = useState(false)
-  const [scene, setScene] = useState({ id: 0, data: initialData })
-  const [loading, setLoading] = useState(false)
-  const [notice, setNotice] = useState(warning && m[warning])
-  const fileInput = useRef<HTMLInputElement>(null)
-
+function useInitialFit(api: ExcalidrawImperativeAPI | null, data: ExcalidrawInitialDataState | null) {
   useEffect(() => {
-    if (!api || !scene.data) return
+    if (!api || !data) return
     // Wait for the native initial scroll and first populated layout. Cancel
     // the scheduled fit as well as the listener when the document changes.
     let frame = 0
@@ -69,7 +60,7 @@ function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataStat
       frame = requestAnimationFrame(() => {
         const { width, height } = api.getAppState()
         if (width < (gallery ? 1160 : 950) || height < 690) {
-          const clearance = width < 520 ? 280 : 205
+          const clearance = gallery ? 170 : width < 520 ? 280 : 205
           const maxZoom = Math.max(0.3, Math.min(1, (height - clearance) / 465))
           api.scrollToContent(undefined, { fitToContent: true, animate: false, maxZoom })
         }
@@ -81,7 +72,34 @@ function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataStat
       unsubscribe()
       cancelAnimationFrame(frame)
     }
-  }, [api, scene.data])
+  }, [api, data])
+}
+
+// The public gallery shows exactly the editor and the extension's own UI.
+function Gallery({ initialData }: { initialData: ExcalidrawInitialDataState | null }) {
+  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
+  const [language] = useState(initialLanguage)
+  useInitialFit(api, initialData)
+  useEffect(() => { document.title = locales[language].pageTitle }, [language])
+  const canvas = { excalidrawAPI: setApi, initialData, langCode: language }
+  return <main className="demo">
+    <Suspense fallback={null}>
+      {plain ? <Excalidraw {...canvas} /> : <EnhancedCanvas api={api} {...canvas} />}
+    </Suspense>
+  </main>
+}
+
+function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataState | null; warning?: "startupError" }) {
+  const [language, setLanguage] = useState(initialLanguage)
+  const m = locales[language]
+  useEffect(() => { document.title = m.pageTitle }, [m])
+  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
+  const [readOnly, setReadOnly] = useState(false)
+  const [scene, setScene] = useState({ id: 0, data: initialData })
+  const [loading, setLoading] = useState(false)
+  const [notice, setNotice] = useState(warning && m[warning])
+  const fileInput = useRef<HTMLInputElement>(null)
+  useInitialFit(api, scene.data)
 
   useEffect(() => {
     if (import.meta.env.DEV && params.get("e2e") === "1" && api) {
@@ -173,7 +191,9 @@ async function start() {
   let warning: "startupError" | undefined
   try {
     const blank = gallery && params.get("blank") === "1"
-    if (!blank) initialData = await readSavedScene()
+    // Keep prior manual saves accessible. The gallery never writes browser storage
+    // and can still open its example when storage is unavailable.
+    if (!blank) initialData = gallery ? await readSavedScene().catch(() => null) : await readSavedScene()
     if (!initialData && params.get("sample") === "1") {
       const response = await fetch(sampleUrl)
       if (!response.ok) throw new Error("Sample unavailable")
@@ -189,7 +209,9 @@ async function start() {
     warning = "startupError"
   }
   createRoot(document.getElementById("root")!).render(
-    <StrictMode><Demo initialData={initialData} warning={warning} /></StrictMode>,
+    <StrictMode>
+      {gallery ? <Gallery initialData={initialData} /> : <Demo initialData={initialData} warning={warning} />}
+    </StrictMode>,
   )
 }
 

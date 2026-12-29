@@ -4,7 +4,9 @@
 
 ## 快速试用
 
-首次打开[在线试玩页](https://characteristicpolynomial.github.io/excalidraw-extensions/)，可以直接双击示例公式查看源码，或选中雷达图拖动顶点。点过「本地保存」后，下次打开会恢复保存的图纸。也可以从[空白画布](https://characteristicpolynomial.github.io/excalidraw-extensions/?blank=1)开始，打开空白页不会清除本地存档。
+打开[在线试玩页](https://characteristicpolynomial.github.io/excalidraw-extensions/)，可以直接双击示例公式查看源码，或选中雷达图拖动顶点。也可以从[空白画布](https://characteristicpolynomial.github.io/excalidraw-extensions/?blank=1)开始。
+
+在线试玩页只展示原生画布和扩展，语言跟随浏览器。左上角菜单可以打开和保存 `.excalidraw` 文件。页面仍可读取旧版手动保存的图纸，新的修改不会自动保存，请在刷新前存成文件。
 
 官方 excalidraw.com 没有加载这个扩展，单独导入图纸只会得到原生图元和文字源码。
 
@@ -20,7 +22,7 @@
 
 离线版限制网页加载外部资源。联网素材库、在线嵌入等功能可能不可用。画布内的外部链接仍可能在新标签页打开。浏览器处理本地文件存储的方式各有不同，移动文件、清除浏览数据或换浏览器前，请先导出图纸。
 
-**界面语言**　画布首次打开时跟随浏览器，可在底栏切换英语、简体中文、繁體中文或日本語。切换只影响界面和新建图表的默认名称。接入 React 项目时，扩展跟随 Excalidraw 的 `langCode`，尚未翻译的语言回退到英语。
+**界面语言**　v0.1.6 离线包和开发演示页另有底栏，可切换英语、简体中文、繁體中文或日本語。切换只影响界面和新建图表的默认名称。接入 React 项目时，扩展跟随 Excalidraw 的 `langCode`，尚未翻译的语言回退到英语。
 
 **从源码运行**　安装 Node.js 22.23.2 或兼容版本，在仓库根目录运行以下命令。
 
@@ -267,6 +269,8 @@ npm run test:e2e
 npm run build
 npm run build:offline
 npm run test:offline
+npm run build:offline -- --gallery
+node tests/gallery.mjs
 npm pack
 npm run test:pack
 ```

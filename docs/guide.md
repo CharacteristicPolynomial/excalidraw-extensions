@@ -4,13 +4,17 @@
 
 ## Quick start
 
-Open the [live demo](https://characteristicpolynomial.github.io/excalidraw-extensions/). On first visit, it opens an editable example. Double-click a formula to see the source, or select the radar chart and drag a point. Subsequent visits restore your local save if you have one. [Start with a blank canvas](https://characteristicpolynomial.github.io/excalidraw-extensions/?blank=1) to skip both without deleting the save.
+Open the [live demo](https://characteristicpolynomial.github.io/excalidraw-extensions/) or [start with a blank canvas](https://characteristicpolynomial.github.io/excalidraw-extensions/?blank=1). Double-click a formula to see the source, or select the radar chart and drag a point.
+
+The live demo shows Excalidraw with the extensions and follows your browser language. Use **Open** and **Save to…** in the top-left menu for `.excalidraw` files. Save your work before reloading. The demo can reopen a previous manual browser save, but it does not autosave edits.
+
+### Offline playground
 
 Download the playground ZIP from [v0.1.6](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.6), extract it and open `index.html`. It runs offline from the first launch. Use **Import** to open the [English example](../examples/metrics-en.excalidraw) or the Chinese example bundled in the ZIP at `examples/metrics.excalidraw`.
 
 **Save locally** replaces the last saved drawing in this browser. **Reopen** restores that copy. **Import** replaces the current canvas without overwriting the local save. Use **Export** for a durable backup, especially before moving the HTML file, clearing browser storage or switching devices.
 
-The playground opens in the browser’s language. The footer lets you choose English, Simplified Chinese, Traditional Chinese or Japanese. This changes the interface and default labels for new charts. Existing drawings keep their text.
+The v0.1.6 ZIP and development playground also include a footer for switching between English, Simplified Chinese, Traditional Chinese and Japanese. This changes the interface and default labels for new charts. Existing drawings keep their text.
 
 ### Sharing drawings
 
@@ -150,6 +154,8 @@ npm run test:e2e
 npm run build
 npm run build:offline
 npm run test:offline
+npm run build:offline -- --gallery
+node tests/gallery.mjs
 npm pack
 npm run test:pack
 ```
