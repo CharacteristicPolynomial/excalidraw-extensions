@@ -4,6 +4,8 @@
 
 ## Quick start
 
+Open the [live demo](https://characteristicpolynomial.github.io/excalidraw-extensions/). On first visit, it opens an editable example. Double-click a formula to see the source, or select the radar chart and drag a point. Subsequent visits restore your local save if you have one. [Start with a blank canvas](https://characteristicpolynomial.github.io/excalidraw-extensions/?blank=1) to skip both without deleting the save.
+
 Download the playground ZIP from [v0.1.6](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.6), extract it and open `index.html`. It runs offline from the first launch. Use **Import** to open the [English example](../examples/metrics-en.excalidraw) or the Chinese example bundled in the ZIP at `examples/metrics.excalidraw`.
 
 **Save locally** replaces the last saved drawing in this browser. **Reopen** restores that copy. **Import** replaces the current canvas without overwriting the local save. Use **Export** for a durable backup, especially before moving the HTML file, clearing browser storage or switching devices.

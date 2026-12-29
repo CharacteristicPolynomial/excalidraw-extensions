@@ -1,12 +1,12 @@
 # Excalidraw Extensions
 
-**[Download the offline playground (ZIP)](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.6/excalidraw-extensions-playground-0.1.6.zip)** · [Guide](docs/guide.md#quick-start) · [React integration](docs/guide.md#react-integration) · [简体中文](README.zh-CN.md)
+**[Try it online](https://characteristicpolynomial.github.io/excalidraw-extensions/)** · [Download offline (ZIP)](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.6/excalidraw-extensions-playground-0.1.6.zip) · [Guide](docs/guide.md#quick-start) · [React integration](docs/guide.md#react-integration) · [简体中文](README.zh-CN.md)
 
 Turn inline LaTeX into handwritten equations and edit radar charts directly on the Excalidraw canvas.
 
-![A confusion matrix and handwritten precision, recall and F1 equations next to an editable radar chart](docs/metrics-en.png)
+[![A confusion matrix and handwritten precision, recall and F1 equations next to an editable radar chart](docs/metrics-en.png)](https://characteristicpolynomial.github.io/excalidraw-extensions/)
 
-Unzip the download, open `index.html` and import the [example drawing](examples/metrics-en.excalidraw). Double-click an equation to edit its LaTeX or select the chart and drag a point.
+Click the image to try it. Double-click an equation to edit its LaTeX or select the chart and drag a point. [Get the example drawing](examples/metrics-en.excalidraw)
 
 - **[Text and math](docs/guide.md#text-and-math)** — Style individual words and preview commands as you type. Equations use a subset of LaTeX.
 - **[Radar charts](docs/guide.md#radar-charts)** — Edit values in bulk, use math in labels and choose separate colors for the grid and data.
@@ -29,7 +29,7 @@ English · 简体中文 · 繁體中文 · 日本語. The extension falls back t
 
 ## Using the extensions
 
-- **Offline** — The download includes the editor, fonts and math engine. Drawings stay on your device.
+- **Offline** — Unzip the download and open `index.html`. The editor, fonts and math engine are included. Drawings stay on your device.
 - **Native files** — Text source and shapes remain editable in standard `.excalidraw` files.
 - **Built on Excalidraw** — New tools use the public API and share the editor’s selection and undo history.
 

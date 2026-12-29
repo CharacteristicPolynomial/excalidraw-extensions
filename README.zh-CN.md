@@ -1,12 +1,12 @@
 # Excalidraw Extensions
 
-**[下载离线试玩版（ZIP）](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.6/excalidraw-extensions-playground-0.1.6.zip)** · [使用指南](docs/guide.zh-CN.md#快速试用) · [React 接入](docs/guide.zh-CN.md#安装与接入) · [English](README.md)
+**[在线试玩](https://characteristicpolynomial.github.io/excalidraw-extensions/)** · [下载离线版（ZIP）](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.6/excalidraw-extensions-playground-0.1.6.zip) · [使用指南](docs/guide.zh-CN.md#快速试用) · [React 接入](docs/guide.zh-CN.md#安装与接入) · [English](README.md)
 
 在 Excalidraw 画布上混排文字和手写公式，直接拖动雷达图顶点调整数据。
 
-![混淆矩阵、精确率、召回率和 F1 的手写公式，旁边是可编辑的雷达图](docs/metrics.png)
+[![混淆矩阵、精确率、召回率和 F1 的手写公式，旁边是可编辑的雷达图](docs/metrics.png)](https://characteristicpolynomial.github.io/excalidraw-extensions/)
 
-解压后双击 `index.html`，从底栏导入包内的 [`examples/metrics.excalidraw`](examples/metrics.excalidraw)。双击公式就能修改 LaTeX 源码，选中雷达图后可以拖动顶点。
+点击上图进入试玩页。双击公式就能修改 LaTeX 源码，选中雷达图后可以拖动顶点。[获取示例图纸](examples/metrics.excalidraw)
 
 - **[文字与公式](docs/guide.zh-CN.md#在画布上写公式)**　支持局部文字样式和部分 LaTeX 语法，输入时可预览补全命令。
 - **[雷达图](docs/guide.zh-CN.md#编辑雷达图)**　批量修改数值，在标签中使用公式，分别设置网格和数据区的颜色。

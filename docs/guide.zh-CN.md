@@ -4,7 +4,9 @@
 
 ## 快速试用
 
-下载离线版即可试玩，首次打开也无需联网。官方 excalidraw.com 没有加载这个扩展，单独导入图纸只会得到原生图元和文字源码。
+首次打开[在线试玩页](https://characteristicpolynomial.github.io/excalidraw-extensions/)，可以直接双击示例公式查看源码，或选中雷达图拖动顶点。点过「本地保存」后，下次打开会恢复保存的图纸。也可以从[空白画布](https://characteristicpolynomial.github.io/excalidraw-extensions/?blank=1)开始，打开空白页不会清除本地存档。
+
+官方 excalidraw.com 没有加载这个扩展，单独导入图纸只会得到原生图元和文字源码。
 
 从 [v0.1.6 发布页](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.6) 按需下载。
 
