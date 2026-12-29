@@ -4,7 +4,7 @@
 
 ## Quick start
 
-Download the playground ZIP from [v0.1.6](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.6), extract it and open `index.html`. It runs offline from the first launch. Import `examples/metrics.excalidraw` to edit the drawing in the gallery.
+Download the playground ZIP from [v0.1.6](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.6), extract it and open `index.html`. It runs offline from the first launch. Use **Import** to open the [English example](../examples/metrics-en.excalidraw) or the Chinese example bundled in the ZIP at `examples/metrics.excalidraw`.
 
 **Save locally** replaces the last saved drawing in this browser. **Reopen** restores that copy. **Import** replaces the current canvas without overwriting the local save. Use **Export** for a durable backup, especially before moving the HTML file, clearing browser storage or switching devices.
 
@@ -67,6 +67,7 @@ Use 3–12 dimensions with integer scores from 0 to 100. The first row starts at
 Serve the extracted ZIP as a static website to share the editor by URL. Each browser stores its own drawings. The playground has no synchronization service.
 
 - `npm run build:offline` creates `offline-dist/`. The HTML embeds scripts, styles, fonts and the math engine. Its resource policy restricts online libraries and embeds. External links can still open outside the page.
+- `npm run build:offline -- --gallery` creates a prefilled demo in `.local/gallery-dist/`. It opens the local save if present. Otherwise, Chinese interfaces start with the Chinese drawing and other interfaces start with the English one. Append `?blank=1` to open a blank canvas.
 - `npm run build` creates `playground-dist/` and the React library in `dist/`. Serve all of `playground-dist/` at the site root, including `assets/` and `fonts/`. The browser downloads assets on demand and Excalidraw may try a CDN if font loading fails.
 
 Hosted pages require an initial download. Math layout, suggestions and chart editing run in the browser. In other applications the host controls storage, synchronization and asset loading.

@@ -4,7 +4,7 @@
 
 ## 快速试用
 
-这是一个可独立运行的演示画布和一个 React 组件库。官方 excalidraw.com 没有加载这个扩展，单独导入图纸只会得到原生图元和文字源码。
+下载离线版即可试玩，首次打开也无需联网。官方 excalidraw.com 没有加载这个扩展，单独导入图纸只会得到原生图元和文字源码。
 
 从 [v0.1.6 发布页](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.6) 按需下载。
 
@@ -34,6 +34,8 @@ npm run dev
 ## 静态部署
 
 离线版也能部署为静态网站。把解压后的目录发布到静态托管服务即可。自行构建单文件版时，在仓库根目录运行 `npm ci` 和 `npm run build:offline`，产物位于 `offline-dist/`。
+
+运行 `npm run build:offline -- --gallery` 可在 `.local/gallery-dist/` 生成内置示例的试玩版。打开时优先恢复本地存档。没有存档时，中文界面展示中文图纸，其他界面展示英文图纸。在地址末尾加上 `?blank=1` 可打开空白画布。
 
 若希望浏览器按需加载脚本和字体，运行 `npm run build`，把 `playground-dist/` 下的全部内容放到站点根目录，保留 `assets/` 和 `fonts/` 的目录结构。`dist/` 留给 React 项目使用。
 
