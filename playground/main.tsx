@@ -11,6 +11,7 @@ import sampleUrl from "../examples/radar.excalidraw?url"
 const EnhancedCanvas = lazy(() => import("./EnhancedCanvas"))
 const params = new URLSearchParams(location.search)
 const plain = params.get("plain") === "1"
+const gallery = import.meta.env.MODE === "gallery"
 
 const languageKey = "excalidraw-extensions.playground.language"
 const choices = languages.filter(lang => Object.hasOwn(locales, lang.code))
@@ -67,7 +68,7 @@ function Demo({ initialData, warning }: { initialData: ExcalidrawInitialDataStat
       unsubscribe()
       frame = requestAnimationFrame(() => {
         const { width, height } = api.getAppState()
-        if (width < 950 || height < 690) {
+        if (width < (gallery ? 1160 : 950) || height < 690) {
           const clearance = width < 520 ? 280 : 205
           const maxZoom = Math.max(0.3, Math.min(1, (height - clearance) / 465))
           api.scrollToContent(undefined, { fitToContent: true, animate: false, maxZoom })
@@ -171,11 +172,18 @@ async function start() {
   let initialData = null
   let warning: "startupError" | undefined
   try {
-    initialData = await readSavedScene()
+    const blank = gallery && params.get("blank") === "1"
+    if (!blank) initialData = await readSavedScene()
     if (!initialData && params.get("sample") === "1") {
       const response = await fetch(sampleUrl)
       if (!response.ok) throw new Error("Sample unavailable")
       initialData = await readScene(await response.blob())
+    } else if (gallery && !blank && !initialData) {
+      // Bundle the gallery drawing with the demo. Never seed browser storage.
+      const example = initialLanguage().startsWith("zh")
+        ? await import("../examples/metrics.excalidraw?raw")
+        : await import("../examples/metrics-en.excalidraw?raw")
+      initialData = await readScene(new Blob([example.default], { type: "application/vnd.excalidraw+json" }))
     }
   } catch {
     warning = "startupError"

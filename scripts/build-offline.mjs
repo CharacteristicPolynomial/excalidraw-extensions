@@ -3,9 +3,14 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { build } from "vite"
 
+const gallery = process.argv.includes("--gallery")
+const outDir = gallery ? ".local/gallery-dist" : "offline-dist"
+const dest = name => join(outDir, name)
+
 // The engine stores font URLs as string literals as well as CSS url() values.
 // Data URLs use its built-in embedded-font path, without a CDN fallback.
 const { output } = await build({
+  mode: gallery ? "gallery" : "production",
   configFile: "vite.config.ts",
   publicDir: false,
   build: {
@@ -42,16 +47,17 @@ const html = asset("index.html")
   .replace(/<script type="module"[^>]*src="[^"]+"[^>]*><\/script>/,
     () => '<script type="module">' + js.replace(/<\/script/gi, "<\\/script") + "</script>")
 assert.doesNotMatch(html, /<script type="module"[^>]+src=|<link rel="stylesheet"/)
-mkdirSync("offline-dist", { recursive: true })
-writeFileSync("offline-dist/index.html", html)
-writeFileSync("offline-dist/licenses.md", asset("licenses.md"))
-copyFileSync("src/formula/fonts/OFL.txt", "offline-dist/CuteNote-OFL.txt")
-copyFileSync("scripts/Excalidraw-LICENSE.txt", "offline-dist/Excalidraw-LICENSE.txt")
-copyFileSync("node_modules/@mathjax/src/LICENSE", "offline-dist/MathJax-LICENSE.txt")
-copyFileSync("node_modules/@manuel-rhdt/formel-wasm/LICENSE", "offline-dist/Formel-LICENSE.txt")
-copyFileSync("node_modules/@manuel-rhdt/formel-wasm/THIRD_PARTY.md", "offline-dist/Formel-THIRD_PARTY.md")
-mkdirSync("offline-dist/examples", { recursive: true })
-for (const name of ["formulas", "metrics", "radar"]) {
-  copyFileSync("examples/" + name + ".excalidraw", "offline-dist/examples/" + name + ".excalidraw")
+mkdirSync(dest("examples"), { recursive: true })
+writeFileSync(dest("index.html"), html)
+writeFileSync(dest("licenses.md"), asset("licenses.md"))
+copyFileSync("LICENSE", dest("LICENSE"))
+copyFileSync("src/formula/fonts/OFL.txt", dest("CuteNote-OFL.txt"))
+copyFileSync("scripts/Excalidraw-LICENSE.txt", dest("Excalidraw-LICENSE.txt"))
+copyFileSync("node_modules/@mathjax/src/LICENSE", dest("MathJax-LICENSE.txt"))
+copyFileSync("node_modules/@manuel-rhdt/formel-wasm/LICENSE", dest("Formel-LICENSE.txt"))
+copyFileSync("node_modules/@manuel-rhdt/formel-wasm/THIRD_PARTY.md", dest("Formel-THIRD_PARTY.md"))
+for (const name of ["formulas", "metrics", "metrics-en", "radar"]) {
+  const path = "examples/" + name + ".excalidraw"
+  copyFileSync(path, dest(path))
 }
 console.log("Offline HTML:", Buffer.byteLength(html), "bytes")

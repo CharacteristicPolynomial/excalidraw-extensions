@@ -1,9 +1,11 @@
 {
   "name": "excalidraw-extensions",
   "version": "0.1.6",
+  "license": "MIT",
   "description": "Handwritten math, inline text styles, command completion and editable radar charts for Excalidraw",
   "type": "module",
   "files": [
+    "LICENSE",
     "dist/index.js",
     "dist/index.d.ts",
     "dist/style.css",
@@ -22,8 +24,10 @@
     "docs/ui-ja-JP.png",
     "docs/completion.png",
     "docs/metrics.png",
+    "docs/metrics-en.png",
     "docs/radar-editor.png",
     "examples/metrics.excalidraw",
+    "examples/metrics-en.excalidraw",
     "examples/radar.excalidraw",
     "examples/formulas.excalidraw"
   ],
