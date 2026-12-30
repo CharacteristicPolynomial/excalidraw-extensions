@@ -1,3 +1,24 @@
+# v0.1.8 本地验收记录
+
+本次仅调整扩展帮助页脚、包版本和下载文档。帮助页从包清单读取版本号。测试使用 Windows、Microsoft Edge、Node.js 26.13.1、npm 11.20.0、React 和 React DOM 18.3.1、Excalidraw 0.18.1。
+
+- 从独立的源码副本执行 `npm ci`、`npm run typecheck`、`npm test`、`npm run build` 和 `npm pack`。42 项单元测试通过。Vite 提示部分网页资源超过 500 kB。
+- 84 项 Edge 测试通过。原生图纸在启用和关闭扩展时的截图对比覆盖 595,200 个像素，差异为 0。导入、导出、原生文字编辑、图片裁剪和分组选择通过。
+- `npm run test:pack` 在干净的 React 项目里安装 TGZ，核验 20 个文件、类型、样式和真实画布交互。覆盖本机地址、模拟 HTTP 和 HTTPS、语言回退及双画布隔离。
+- 分别构建在线试玩和离线版。在线试玩构建通过原生保存和重开测试。解压 ZIP 后断网冷启动，验证四种界面语言、帮助、公式、雷达图和保存重开。1440 和 375 像素宽下，帮助页左下角均显示 `v0.1.8`，右下角显示仓库地址。
+- 未在其他浏览器、触控真机或多人服务上验证。v0.1.7 记录中的功能限制仍适用。
+
+## SHA-256
+
+```text
+bbfcb88dbe2f5ee81e27d4452247cbae0ac13647a4d35750ef8537d54ba3cf3a  excalidraw-extensions-0.1.8.tgz
+452d376baba007a7a70e588a3875ede2f4727b3d1a47c0141e3bf95ab515bfe1  excalidraw-extensions-playground-0.1.8.zip
+b1a9a6cb9db0d38402c74ada45335c737746f6d84f1576c09cb8c61ef0686ed4  formulas.excalidraw
+d507acf440f605f68761cf37cdd6f85cfa2c806a88f97649c1b03cecc5e21d01  metrics-en.excalidraw
+3e48a4ffd9741b1f7fb6831c0299b93aa2057a5622ed15db438daf64e8a73935  metrics.excalidraw
+08728fb5c021ef1eedf54545efa8fbd8dfe7b2528a5f386b4a07cda843002a40  radar.excalidraw
+```
+
 # v0.1.7 本地验收记录
 
 测试环境为 Windows、Edge 159.0.4402.78、Node.js 26.13.1、npm 11.20.0、React 和 React DOM 18.3.1、Excalidraw 0.18.1。

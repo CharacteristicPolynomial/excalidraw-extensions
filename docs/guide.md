@@ -12,7 +12,7 @@ Use **Open** and **Save to…** in the top-left menu for `.excalidraw` files. Sa
 
 ### Offline playground
 
-Download `excalidraw-extensions-playground-0.1.7.zip` from [v0.1.7](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.7), extract it and open `index.html`. The editor, fonts and math engine run offline from the first launch. Use **Import** to open an example from the ZIP’s `examples/` folder.
+Download `excalidraw-extensions-playground-0.1.8.zip` from [v0.1.8](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.8), extract it and open `index.html`. The editor, fonts and math engine run offline from the first launch. Use **Import** to open an example from the ZIP’s `examples/` folder.
 
 [Classification metrics](../examples/metrics-en.excalidraw) · [Chinese example](../examples/metrics.excalidraw) · [Math](../examples/formulas.excalidraw) · [Radar chart](../examples/radar.excalidraw)
 
@@ -135,7 +135,7 @@ An online visit downloads the page. The offline build restricts network resource
 Place the `.tgz` from the release in the app directory. Skip the peer dependencies below if the app already provides these exact versions.
 
 ```sh
-npm install react@18.3.1 react-dom@18.3.1 @excalidraw/excalidraw@0.18.1 ./excalidraw-extensions-0.1.7.tgz
+npm install react@18.3.1 react-dom@18.3.1 @excalidraw/excalidraw@0.18.1 ./excalidraw-extensions-0.1.8.tgz
 ```
 
 ```tsx

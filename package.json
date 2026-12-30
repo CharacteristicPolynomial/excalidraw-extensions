@@ -1,6 +1,6 @@
 {
   "name": "excalidraw-extensions",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "MIT",
   "description": "Hand-drawn Markdown with math, editable radar charts and presentation annotations for Excalidraw",
   "type": "module",

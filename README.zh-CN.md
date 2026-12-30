@@ -6,7 +6,7 @@
 - **[雷达图](docs/guide.zh-CN.md#编辑雷达图)**　单击选中，拖动顶点改分数，双击图内批量编辑数据。
 - **[标注模式](docs/guide.zh-CN.md#标注模式)**　讲解时用画笔圈重点、用荧光笔划线，讲完一键清除自己的标注。
 
-**[在线试玩](https://characteristicpolynomial.github.io/excalidraw-extensions/)** · [下载离线版（ZIP）](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.7/excalidraw-extensions-playground-0.1.7.zip) · [使用指南](docs/guide.zh-CN.md#快速试用) · [React 接入](docs/guide.zh-CN.md#安装与接入) · [English](README.md)
+**[在线试玩](https://characteristicpolynomial.github.io/excalidraw-extensions/)** · [下载离线版（ZIP）](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.8/excalidraw-extensions-playground-0.1.8.zip) · [使用指南](docs/guide.zh-CN.md#快速试用) · [React 接入](docs/guide.zh-CN.md#安装与接入) · [English](README.md)
 
 [![用 Markdown 排版的分类指标笔记和手写公式，旁边是可编辑的雷达图](docs/metrics.png)](https://characteristicpolynomial.github.io/excalidraw-extensions/)
 

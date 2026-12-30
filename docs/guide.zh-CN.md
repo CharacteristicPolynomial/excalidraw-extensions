@@ -12,7 +12,7 @@
 
 ### 离线版
 
-从 [v0.1.7 发布页](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.7) 下载 `excalidraw-extensions-playground-0.1.7.zip`，解压后双击 `index.html`。编辑器、脚本、样式、字体和排版引擎都在包内，第一次打开就能断网使用。底栏的「导入」可以打开 `examples/` 里的示例。
+从 [v0.1.8 发布页](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/tag/v0.1.8) 下载 `excalidraw-extensions-playground-0.1.8.zip`，解压后双击 `index.html`。编辑器、脚本、样式、字体和排版引擎都在包内，第一次打开就能断网使用。底栏的「导入」可以打开 `examples/` 里的示例。
 
 [分类指标](../examples/metrics.excalidraw) · [英文示例](../examples/metrics-en.excalidraw) · [公式](../examples/formulas.excalidraw) · [雷达图](../examples/radar.excalidraw)
 
@@ -141,7 +141,7 @@ F1 分数 65
 把发布页的 `.tgz` 放到 React 项目根目录。已有项目如已提供匹配的三项依赖，只需安装最后一个文件。
 
 ```sh
-npm install react@18.3.1 react-dom@18.3.1 @excalidraw/excalidraw@0.18.1 ./excalidraw-extensions-0.1.7.tgz
+npm install react@18.3.1 react-dom@18.3.1 @excalidraw/excalidraw@0.18.1 ./excalidraw-extensions-0.1.8.tgz
 ```
 
 ```tsx

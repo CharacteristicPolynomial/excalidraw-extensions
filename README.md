@@ -6,7 +6,7 @@ A React library that adds drawing and editing tools to Excalidraw. Try them on a
 - **[Radar charts](docs/guide.md#radar-charts)** · Click to select, drag a point to change a score or double-click inside the chart to edit all rows.
 - **[Annotations](docs/guide.md#annotations)** · Circle a detail or highlight a passage during a presentation. Clear your marks in one step.
 
-**[Try it online](https://characteristicpolynomial.github.io/excalidraw-extensions/)** · [Download offline (ZIP)](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.7/excalidraw-extensions-playground-0.1.7.zip) · [Guide](docs/guide.md#quick-start) · [React integration](docs/guide.md#react-integration) · [简体中文](README.zh-CN.md)
+**[Try it online](https://characteristicpolynomial.github.io/excalidraw-extensions/)** · [Download offline (ZIP)](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.8/excalidraw-extensions-playground-0.1.8.zip) · [Guide](docs/guide.md#quick-start) · [React integration](docs/guide.md#react-integration) · [简体中文](README.zh-CN.md)
 
 [![A Markdown note with handwritten equations for classification metrics next to an editable radar chart](docs/metrics-en.png)](https://characteristicpolynomial.github.io/excalidraw-extensions/)
 
