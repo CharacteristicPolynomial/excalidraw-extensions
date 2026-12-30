@@ -1,27 +1,33 @@
 # Excalidraw Extensions
 
-A React library of drawing and editing tools for Excalidraw, with a standalone playground that works offline.
+A React library that adds drawing and editing tools to Excalidraw. Try them on a standalone canvas or add them to your own app.
 
-- **[Text and math](docs/guide.md#text-and-math)** — Type `\` to preview commands for text styles and handwritten LaTeX formulas.
-- **[Radar charts](docs/guide.md#radar-charts)** — Drag points to change values, edit labels in place or paste two columns of data.
+- **[Markdown and math](docs/guide.md#markdown-and-math)** · Turn notes, tables and LaTeX equations into a hand-drawn SVG. Double-click to edit the source.
+- **[Radar charts](docs/guide.md#radar-charts)** · Click to select, drag a point to change a score or double-click inside the chart to edit all rows.
+- **[Annotations](docs/guide.md#annotations)** · Circle a detail or highlight a passage during a presentation. Clear your marks in one step.
 
-**[Try it online](https://characteristicpolynomial.github.io/excalidraw-extensions/)** · [Download offline (ZIP)](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.6/excalidraw-extensions-playground-0.1.6.zip) · [Guide](docs/guide.md#quick-start) · [React integration](docs/guide.md#react-integration) · [简体中文](README.zh-CN.md)
+**[Try it online](https://characteristicpolynomial.github.io/excalidraw-extensions/)** · [Download offline (ZIP)](https://github.com/CharacteristicPolynomial/excalidraw-extensions/releases/download/v0.1.7/excalidraw-extensions-playground-0.1.7.zip) · [Guide](docs/guide.md#quick-start) · [React integration](docs/guide.md#react-integration) · [简体中文](README.zh-CN.md)
 
-[![A confusion matrix and handwritten precision, recall and F1 equations next to an editable radar chart](docs/metrics-en.png)](https://characteristicpolynomial.github.io/excalidraw-extensions/)
+[![A Markdown note with handwritten equations for classification metrics next to an editable radar chart](docs/metrics-en.png)](https://characteristicpolynomial.github.io/excalidraw-extensions/)
 
-Click the image to try it. Double-click a formula to edit its source. [Example drawing](examples/metrics-en.excalidraw)
+[Open the example drawing](examples/metrics-en.excalidraw) · [Start with a blank canvas](https://characteristicpolynomial.github.io/excalidraw-extensions/?blank=1)
 
-<p align="center">
-  <img src="docs/completion-en.png" width="336" alt="Command completion with live previews">
-  <img src="docs/radar-en.png" width="480" alt="Radar chart with draggable points and the data panel">
-</p>
+## How it works
 
-## Usage and compatibility
+Open **Extension tools** beside the toolbar. Choose **Markdown**, **Radar chart** or **Annotate**.
 
-- **Offline** — Unzip the download and open `index.html`. The editor, fonts and math engine are included. Drawings stay on your device.
-- **Native files** — Standard `.excalidraw` files keep the text source and shapes editable. The extensions render the math and enable chart controls.
-- **React** — Built on Excalidraw’s public API. Tested with Excalidraw 0.18.1 and React / React DOM 18.3.1.
-- **Languages** — English · 简体中文 · 繁體中文 · 日本語. Other languages fall back to English.
+Click a blank spot to write Markdown. To draw a radar chart, drag out a rectangle and watch the preview. Hold Shift for a square. Release to show the handles, then double-click inside the chart to edit its data.
+
+**T** keeps Excalidraw’s usual text behavior. To format existing text, copy it into a new Markdown note. [Working with older drawings](docs/guide.md#existing-drawings)
+
+Finish editing and save as `.excalidraw` to keep the Markdown source, chart data and annotations together. The original editor can display the formatted drawing. If you save mid-edit, reopen the file with the extension and double-click any text draft to finish editing.
+
+The offline ZIP includes the editor, fonts and math engine. Unzip it and open `index.html`. All three tools run locally.
+
+## Compatibility
+
+- Tested with Excalidraw 0.18.1, React 18.3.1 and React DOM 18.3.1.
+- English · 简体中文 · 繁體中文 · 日本語. Other languages fall back to English.
 
 [Static hosting](docs/guide.md#static-hosting) · [Development](docs/guide.md#development) · [MIT License](LICENSE)
 

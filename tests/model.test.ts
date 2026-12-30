@@ -30,6 +30,12 @@ describe("radar geometry", () => {
         const dx = end.x - c.x
         const dy = end.y - c.y
         expect(Math.hypot(dx, dy)).toBeCloseTo(164)
+        for (const radii of [{ x: 67, y: 249 }, { x: 285, y: 104 }]) {
+          const tip = axisEnd(c, radii, i, n)
+          expect(Math.hypot((tip.x - c.x) / radii.x, (tip.y - c.y) / radii.y)).toBeCloseTo(1, 9)
+          const vertex = axisEnd(c, radii, i, n, .73)
+          expect(projectValue(c, tip, vertex)).toBe(73)
+        }
         for (const t of [-0.4, 0, 0.494, 0.496, 0.5, 0.8, 1, 1.25]) {
           expect(projectValue(c, end, { x: c.x + t * dx - dy, y: c.y + t * dy + dx }))
             .toBe(Math.round(100 * Math.max(0, Math.min(1, t))))

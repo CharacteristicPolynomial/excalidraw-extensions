@@ -4,9 +4,10 @@ import type { ReactNode } from "react"
 import { useLayoutEffect, useMemo, useState } from "react"
 import { ExtensionSidebar, Overlay, Toolbar } from "./core/Controls"
 import { createSession } from "./core/session"
-import { MathLayer } from "./formula"
+import { MarkdownCaption } from "./markdown/MarkdownCaption"
 import { Completion } from "./completion/Completion"
 import { radar } from "./radar"
+import { RadarSource } from "./radar/RadarSource"
 import "./style.css"
 
 const registry = [radar]
@@ -16,7 +17,7 @@ export interface ExtensionOptions {
   readOnly: boolean
   /** Render the extension tab inside Excalidraw's DefaultSidebar. */
   sidebar?: boolean
-  /** Show local command suggestions in text and label editors. Defaults to true. */
+  /** Show local command suggestions in the Markdown editor. Defaults to true. */
   autocomplete?: boolean
 }
 
@@ -42,8 +43,9 @@ export function useExcalidrawExtensions({ api, readOnly, sidebar = false, autoco
   return useMemo(() => ({
     renderTopRightUI: () => session ? <Toolbar key={session.api.id} session={session} sidebar={sidebar} onLocale={setLocale} /> : null,
     overlay: api ? <MessagesContext.Provider value={locales[locale]}>
-      <MathLayer key={"math-" + api.id} api={api} readOnly={readOnly} />
       {session && <Overlay key={"controls-" + api.id} session={session} />}
+      {session && <RadarSource key={"source-" + api.id} controller={session.source} />}
+      {session && <MarkdownCaption key={"caption-" + api.id} session={session} />}
       {session && autocomplete && <Completion key={"commands-" + api.id} session={session} />}
     </MessagesContext.Provider> : null,
     // The public replacement slot must be mounted before the first excalidrawAPI callback.

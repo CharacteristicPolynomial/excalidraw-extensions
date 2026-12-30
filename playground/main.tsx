@@ -59,9 +59,12 @@ function useInitialFit(api: ExcalidrawImperativeAPI | null, data: ExcalidrawInit
       unsubscribe()
       frame = requestAnimationFrame(() => {
         const { width, height } = api.getAppState()
-        if (width < (gallery ? 1160 : 950) || height < 690) {
+        // Leave room for the native style controls when the sample is opened for editing.
+        const fitEditor = gallery && width >= 1000 && width < 1550
+        if (fitEditor || width < (gallery ? 1160 : 950) || height < 690) {
           const clearance = gallery ? 170 : width < 520 ? 280 : 205
-          const maxZoom = Math.max(0.3, Math.min(1, (height - clearance) / 465))
+          const room = fitEditor ? Math.max(.62, (width - 484) / 1080) : 1
+          const maxZoom = Math.max(0.3, Math.min(1, room, (height - clearance) / 465))
           api.scrollToContent(undefined, { fitToContent: true, animate: false, maxZoom })
         }
       })

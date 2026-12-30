@@ -1,29 +1,30 @@
 import type { Messages } from "../i18n/locales/en"
 
-// Examples are also the actual input copied into the native text tool.
+// Examples are also the actual input copied into the Markdown tool.
 export const helpTopics = (m: Messages) => [
   {
     title: m.quick,
+    intro: m.stylesIntro,
+    entries: [
+      [m.mdHeading, "# " + m.note],
+      [m.bold, "**" + m.result + "**"],
+      [m.italic, "*" + m.focus + "*"],
+      [m.strike, "~~" + m.old + "~~"],
+      [m.mono, "`cache_key`"],
+      [m.mdQuote, "> " + m.condition],
+      [m.mdCode, "~~~js\nconst r = 2\n~~~"],
+      [m.mdTask, "- [x] " + m.result],
+      [m.combined, "**" + m.note + "**" + m.comma + "$x>0$"],
+    ],
+  },
+  {
+    title: m.textMath,
     entries: [
       [m.mixed, `${m.area}$\\pi r^2$`],
       [m.block, "$$\\frac{a+b}{c}$$"],
       [m.mathText, `$\\text{${m.speed}}=\\frac{d}{t}$`],
       [m.inline, "\\(a^2+b^2=c^2\\)"],
       [m.multiline, "\\[\\sum_{k=1}^{n}k=\\frac{n(n+1)}{2}\\]"],
-    ],
-  },
-  {
-    title: m.styles,
-    intro: m.stylesIntro,
-    entries: [
-      [m.emphasis, `\\emph{${m.focus}}`],
-      [m.bold, `\\textbf{${m.result}}`],
-      [m.italic, "\\textit{Example}"],
-      [m.mono, "\\texttt{cache_key}"],
-      [m.underline, `\\underline{${m.condition}}`],
-      [m.strike, `\\sout{${m.old}}`],
-      [m.textColor, `\\textcolor{#1971c2}{${m.blue}}`],
-      [m.combined, `\\textbf{${m.note}}${m.comma}$x>0$`],
     ],
   },
   {

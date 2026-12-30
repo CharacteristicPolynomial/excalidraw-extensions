@@ -1,24 +1,22 @@
 import { useMessages, format } from "../i18n"
 import { useLayoutEffect, useState } from "react"
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
-import type { EditContext } from "../core/extensions"
 import { axisEnd } from "./model"
 import { clamp, screen } from "./position"
 import type { Radar } from "./elements"
 import type { Field } from "./InlineField"
 
-export function GraphTools({ api, chart, state, panel, edit, remove }: {
+export function GraphTools({ api, chart, state, edit, remove }: {
   api: ExcalidrawImperativeAPI
   chart: Radar
   state: AppState
-  panel?: EditContext["panelAnchor"]
   edit(field: Field): void
   remove(index: number): void
 }) {
   const m = useMessages()
   const count = chart.config.dims.length
   const [hover, setHover] = useState<string | null>(null)
-  const ends = chart.config.dims.map((_, i) => screen(axisEnd(chart.center, chart.radius, i, count), state))
+  const ends = chart.config.dims.map((_, i) => screen(axisEnd(chart.center, chart.radii, i, count), state))
   const center = screen(chart.center, state)
   const texts = chart.members.filter(e => e.type === "text")
   const target = texts.find(e => e.id === hover)
@@ -33,18 +31,8 @@ export function GraphTools({ api, chart, state, panel, edit, remove }: {
     const top = Math.min(...boxes.map(b => b.y))
     const bottom = Math.max(...boxes.map(b => b.bottom))
     const onLeft = end.x < center.x
-    let x = onLeft ? left - 20 : right + 20
-    let y = (top + bottom) / 2
-    // A fixed panel can get closer to the label as the user edits it.
-    // Keep the delete button in the remaining gap or just above the text.
-    const card = panel?.current
-    if (card && y + 12 > card.top && y - 12 < card.top + card.height && x + 16 > card.left && x - 16 < card.left + card.width) {
-      x = onLeft ? card.left + card.width + 15 : card.left - 15
-      if (onLeft ? x + 12 > left : x - 12 < right) {
-        x = clamp(x, left + 12, right - 12)
-        y = top - 18
-      }
-    }
+    const x = onLeft ? left - 20 : right + 20
+    const y = (top + bottom) / 2
     return { left, right, top, bottom, x: clamp(x, 14, state.width - 14), y: clamp(y, 14, state.height - 14) }
   })
   const pair = active !== null && pairs[active]

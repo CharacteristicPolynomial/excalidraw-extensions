@@ -1,5 +1,5 @@
 import { defineExtension } from "../core/extensions"
-import { createRadar, DEFAULT_RADIUS, pickRadar, recognizeRadar } from "./elements"
+import { createRadar, pickRadar, recognizeRadar } from "./elements"
 import { defaultConfig } from "./model"
 import { RadarEditor } from "./RadarEditor"
 
@@ -10,9 +10,9 @@ export const radar = defineExtension({
     <path d="M12 2 21 7v10l-9 5-9-5V7z" />
     <path d="m12 6 5 3-2 5-3 4-5-3 2-5z" />
   </svg>,
-  create(center, _state, groupId, messages) {
+  create(center, _state, groupId, messages, size) {
     const config = defaultConfig(messages)
-    return createRadar(config, center, DEFAULT_RADIUS, groupId)
+    return createRadar(config, center, { x: size.width / 2, y: size.height / 2 }, groupId)
   },
   recognize: recognizeRadar,
   pick: pickRadar,

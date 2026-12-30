@@ -13,9 +13,8 @@ export type Command = {
 const styles: Command[] = ([
   ["textbf", "bold"], ["emph", "emphasis"], ["textcolor", "color"],
   ["underline", "underline"], ["textit", "italic"], ["texttt", "mono"],
-  ["sout", "strike"],
 ] as const).map(([name, label]) => ({
-  name, label, preview: "\\" + name + (name === "textcolor" ? "{#1971c2}" : "") + "{Aa}",
+  name, label, preview: "$\\" + name + (name === "textcolor" ? "{#1971c2}" : "") + "{Aa}$",
   args: name === "textcolor" ? 2 : 1, text: true,
 }))
 
@@ -45,10 +44,30 @@ for (const [name, label = "symbol", example = ""] of [...templates, ...symbols.m
   math.push({ name, label, preview: "$\\" + name + example + "$",
     args: example.split("{").length - 1, text: false })
 }
-const bodyCommands = [...styles, ...math]
-export const mathCommands = [...math, ...styles.filter(c => c.name !== "sout")]
+export const mathCommands = [...math, ...styles]
 
-export function suggestions(value: string, caret: number, multilineLabels = false) {
+// Ignore unfinished code spans and fences while the user is typing.
+function inCode(prefix: string) {
+  let fence = "", ticks = ""
+  for (const line of prefix.split("\n")) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1]
+    if (fence) {
+      if (marker?.startsWith(fence) && line.trim() === marker) fence = ""
+    } else if (marker) {
+      fence = marker
+      ticks = ""
+    } else if (!line.trim()) {
+      ticks = ""
+    } else {
+      for (const [run] of line.matchAll(/\\.|`+/g)) {
+        if (run[0] === "`") ticks = run === ticks ? "" : ticks || run
+      }
+    }
+  }
+  return !!(fence || ticks)
+}
+
+export function suggestions(value: string, caret: number) {
   if (value.length > sourceLimit) return null
   const prefix = value.slice(0, caret)
   const match = /\\([A-Za-z]{0,36})$/.exec(prefix)
@@ -56,10 +75,11 @@ export function suggestions(value: string, caret: number, multilineLabels = fals
   const start = match.index
   const before = prefix.slice(0, start)
   if ((before.match(/\\+$/)?.[0].length ?? 0) % 2 || /[A-Za-z]:$/.test(before)) return null
-  const inside = inMath(multilineLabels ? before.slice(before.lastIndexOf("\n") + 1) : before)
+  if (/[`~]/.test(before) && inCode(before)) return null
+  const inside = inMath(before)
   const typed = match[1]
   const lower = typed.toLowerCase()
-  const commands = inside ? mathCommands : bodyCommands
+  const commands = inside ? mathCommands : math
   const matches = commands.filter(c => c.name.toLowerCase().startsWith(lower))
   const rank = (c: Command) => c.name === typed ? 0 : c.name.startsWith(typed) ? 1 : 2
   const items = matches.sort((a, b) => rank(a) - rank(b)).slice(0, 6)

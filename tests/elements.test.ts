@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest"
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types"
 import { pickRadar, recognizeRadar, updateRadar } from "../src/radar/elements"
 import { defaultConfig } from "../src/radar/model"
-const DEFAULT_CONFIG = defaultConfig(zhCN)
+const sampleLabels = ["准确率", "时效性", "鲁棒性", "资源效率", "覆盖度", "预测能力"]
+const SAMPLE_CONFIG = defaultConfig(zhCN)
+SAMPLE_CONFIG.dims = SAMPLE_CONFIG.dims.map((dim, i) => ({ ...dim, name: sampleLabels[i] }))
 
 // Both fixtures were serialized by 0.18.1. Pass through line geometry and
 // patches here to test the diff independently of native rendering in Playwright.
@@ -28,7 +30,7 @@ describe("native .excalidraw fixture", () => {
   it("keeps medium labels and values together immediately outside the chart", () => {
     const elements = sample()
     const radar = recognizeRadar(elements, groupId)!
-    expect(radar.radius).toBe(164)
+    expect(radar.radii).toEqual({ x: 164, y: 164 })
     const at = (part: string, i: number) => elements.find(e => role(e).role === part && role(e).index === i)!
     for (let i = 0; i < radar.config.dims.length; i++) {
       const name = at("label", i)
@@ -39,7 +41,7 @@ describe("native .excalidraw fixture", () => {
       if (i === 0 || i === 3) {
         expect((name.x + value.x + value.width) / 2).toBeCloseTo(radar.center.x)
         const edge = i === 0 ? name.y + name.height : name.y
-        expect(Math.abs(edge - radar.center.y) - radar.radius).toBeCloseTo(9)
+        expect(Math.abs(edge - radar.center.y) - radar.radii.y).toBeCloseTo(9)
       }
     }
   })
@@ -57,7 +59,8 @@ describe("native .excalidraw fixture", () => {
       })
       const before = JSON.stringify(elements)
       const radar = recognizeRadar(elements, elements[0].groupIds[0])!
-      expect(radar.radius).toBeCloseTo(246)
+      expect(radar.radii.x).toBeCloseTo(246)
+      expect(radar.radii.y).toBeCloseTo(246)
       const result = updateRadar(elements, radar, { ...radar.config, fill: "solid" })
       expect(JSON.stringify(elements)).toEqual(before)
       expect(recognizeRadar(result, radar.groupId)?.config.fill).toEqual("solid")
@@ -82,7 +85,7 @@ describe("native .excalidraw fixture", () => {
       }
     }
     const restored = JSON.parse(JSON.stringify(elements))
-    expect(recognizeRadar(restored.reverse(), groupId)?.config).toEqual(DEFAULT_CONFIG)
+    expect(recognizeRadar(restored.reverse(), groupId)?.config).toEqual(SAMPLE_CONFIG)
     expect(JSON.stringify(restored.reverse())).toEqual(JSON.stringify(elements))
   })
 
@@ -174,7 +177,7 @@ describe("native .excalidraw fixture", () => {
       ? { ...e, text: "新名称", originalText: "新名称" } : e)]
     const first = recognizeRadar(scene, groupId)!
     const second = recognizeRadar(scene, "copy")!
-    expect(first.config).toEqual(DEFAULT_CONFIG)
+    expect(first.config).toEqual(SAMPLE_CONFIG)
     expect(second.config.dims[0].name).toBe("新名称")
     expect(second.center.x - first.center.x).toBe(700)
     expect(second.center.y - first.center.y).toBe(-100)

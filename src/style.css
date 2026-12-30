@@ -1,4 +1,5 @@
 @import "./help/help.css";
+@import "./annotations/annotations.css";
 .xee-layer {
   --xee-bg: #fff;
   --xee-fg: #232329;
@@ -24,6 +25,12 @@
 .xee-host {
   position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden;
 }
+.xee-ghost { position: absolute; color: #6366df; }
+.xee-sizing { position: absolute; inset: 0; outline: 1px solid currentColor; }
+.xee-draft { position: absolute; top: 0; left: 0; transform-origin: top left; }
+.xee-ghost:has(.xee-draft:empty) .xee-sizing { opacity: 1 !important; }
+.xee-placement[data-theme=dark] .xee-ghost { color: #c0baff; }
+.xee-placement[data-theme=dark] .xee-draft { filter: invert(93%) hue-rotate(180deg); }
 .xee-strip {
   position: absolute; inset: 0 0 auto; height: 0; z-index: 5;
   pointer-events: none; container: xee / inline-size;
@@ -38,12 +45,6 @@
   color: var(--color-on-surface); background: var(--island-bg-color);
   border-radius: var(--border-radius-lg); box-shadow: var(--shadow-island);
 }
-.xee-panel button {
-  display: inline-flex; gap: 6px; align-items: center; justify-content: center;
-  background: transparent; color: inherit; border: 0; border-radius: 8px;
-  font: inherit; white-space: nowrap; padding: 0; cursor: pointer;
-}
-.xee-panel button:hover:not(:disabled) { background-color: var(--xee-weak); }
 .xee-strip .xee-tools .xee-action {
   width: var(--lg-button-size); height: var(--lg-button-size); border: 0;
   color: inherit; background: transparent;
@@ -51,10 +52,6 @@
 .xee-strip .xee-tools .xee-action:is(:hover,[aria-expanded=true]) { background: var(--button-hover-bg); }
 .xee-menu {
   position: absolute; width: 12.1875rem; right: 0; top: calc(100% + .375rem);
-}
-.xee-panel {
-  position: absolute; box-shadow: var(--xee-shadow); border: 1px solid var(--xee-border);
-  background: var(--xee-bg); border-radius: 14px;
 }
 .xee-tab {
   position: absolute; inset: 52px 0 auto; max-height: calc(100dvh - 68px);
@@ -76,53 +73,8 @@
 .xee-choices svg { display: block; width: 1rem; height: 1rem; }
 .xee-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
 .xee-layer[data-xee-follow] * { pointer-events: none !important; }
-@font-face {
-  font-family: XeeCuteNote;
-  src: url("./formula/fonts/CuteNote-Regular.woff2?inline") format("woff2");
-  font-display: swap;
-}
-.xee-formulas { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.xee-math-layer {
-  position: absolute; inset: 0; overflow: hidden; z-index: 1;
-  pointer-events: none; user-select: none; clip-path: inset(100%);
-}
-.xee-scene-slice { position: absolute; transform-origin: top left; }
-.xee-scene-slice svg { display: block; }
-.xee-math, .xee-source-mirror {
-  position: absolute; display: flex; align-items: center; pointer-events: none;
-}
-/* Measure native ink overflow with the loaded font, without a second canvas. */
-.xee-math::before {
-  content: attr(data-source); position: absolute; visibility: hidden;
-  min-width: 100%; width: max-content;
-  max-width: calc(100% + 1.5em); overflow: hidden; white-space: pre;
-}
-.xee-math > div, .xee-source-mirror > div { flex: none; overflow-wrap: anywhere; }
-.xee-source-mirror { user-select: none; }
-.xee-invalid { text-decoration: underline wavy #e03131 1.4px; text-underline-offset: 3px; }
-.xee-equation { display: inline-block; line-height: 0; font-family: serif; }
-.xee-equation svg { display: block; overflow: visible; }
-.xee-equation math {
-  display: inline math; font-family: XeeCuteNote, math;
-  line-height: normal; white-space: normal; text-transform: none;
-}
-.xee-equation math[display="block"] { math-style: normal; }
-.xee-equation math[display="inline"] { math-style: compact; }
-.xee-equation math mtext { font-family: XeeCuteNote, var(--xee-text-font, system-ui); }
-.xee-formula-error {
-  position: absolute; z-index: 4; width: max-content; pointer-events: none; box-sizing: border-box;
-  font: 12px/1.45 system-ui, sans-serif; color: #ad341c;
-  padding: 5px 9px; border: 1px solid #ffc9bc; border-radius: 8px;
-  background: #fff5f0; box-shadow: 0 2px 7px #40100312;
-  max-width: min(320px, 92%); overflow-wrap: anywhere;
-}
-.xee-formula-error[data-theme=dark] { background: #3c2726; color: #ffc7b5; border-color: #80483f; }
-.xee-formula-error::before {
-  content: ""; position: absolute; top: -5px; left: var(--xee-arrow);
-  width: 7px; height: 7px; transform: translateX(-50%) rotate(45deg);
-  background: inherit; border: inherit; border-bottom: none; border-right: none;
-}
-.xee-formula-error[data-above]::before { top: auto; bottom: -5px; transform: translateX(-50%) rotate(225deg); }
+.xee-md-example { display: block; max-width: 100%; }
+.xee-layer[data-theme=dark] .xee-md-example { filter: invert(93%) hue-rotate(180deg); }
 .xee-preview { position: absolute; transform-origin: top left; }
 .xee-layer .xee-handle {
   position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
@@ -136,43 +88,24 @@
 }
 .xee-handle:hover::before, .xee-handle:active::before { transform: scale(1.25); }
 .xee-handle:active { cursor: grabbing; }
-.xee-panel {
-  pointer-events: auto; display: flex; flex-direction: column;
-  cursor: grab; user-select: none; touch-action: none;
+.xee-source-caption {
+  position: absolute; left: 0; bottom: calc(100% + 6px);
+  font: 400 15px/20px Excalifont, Xiaolai, system-ui, sans-serif;
+  color: #90939d; white-space: nowrap; user-select: none; pointer-events: none;
 }
-.xee-row {
-  display: flex; align-items: center; justify-content: space-between;
+[data-theme=dark] .xee-source-caption { color: #a6a6b1; }
+.xee-radar-source {
+  position: absolute; pointer-events: auto; z-index: 1;
 }
-.xee-panel .xee-grip, .xee-panel .xee-grip:hover:not(:disabled) {
-  flex: 1; height: 36px; justify-content: flex-start; gap: 0; cursor: grab;
-  background: transparent; user-select: none; touch-action: none;
+.xee-radar-source textarea {
+  display: block; box-sizing: border-box; width: 100%; height: 100%; margin: 0; resize: none;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; touch-action: auto;
+  background: var(--xee-bg); color: var(--xee-fg); outline: none; font-family: Excalifont, Xiaolai, system-ui, sans-serif;
+  padding: 9px 12px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--xee-accent) 45%, var(--xee-border)); tab-size: 3;
 }
-.xee-panel[data-xee-moving], .xee-panel[data-xee-moving] * { cursor: grabbing !important; }
-.xee-panel label, .xee-panel select { cursor: pointer; }
-.xee-panel .xee-close { position: absolute; right: -5px; top: 10px; width: 24px; height: 24px; color: var(--xee-muted); }
-.xee-fields { border-radius: inherit; padding: 0 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.xee-panel select {
-  color: inherit; background-color: var(--xee-weak); width: 64px; height: 27px;
-  border: 1px solid transparent; padding: 0 8px; border-radius: 7px; font: inherit;
-}
-.xee-panel button:disabled { opacity: .36; cursor: default; }
-.xee-options { position: sticky; top: 0; background: var(--xee-bg); padding: 4px 24px 6px 2px; border-bottom: 1px solid var(--xee-border); }
-.xee-add-row { display: flex; align-items: center; height: 40px; }
-.xee-panel .xee-add {
-  flex: none; height: 30px; padding: 0 6px; gap: 4px; margin-left: -5px; color: var(--xee-accent);
-}
-.xee-batch { padding: 0 0 11px; }
-.xee-batch textarea {
-  display: block; width: 100%; resize: none; overflow: auto;
-  cursor: text; user-select: text; touch-action: auto;
-  padding: 7px 10px; border-radius: 7px; background: var(--xee-weak); color: inherit;
-  font: inherit; line-height: 1.75; font-variant-numeric: tabular-nums; tab-size: 3;
-  scrollbar-width: thin; border: 1px solid transparent; outline: none;
-}
-.xee-batch textarea:focus { border-color: var(--xee-accent); background: var(--xee-bg); }
-.xee-batch textarea[aria-invalid=true] { border-color: #dc504a; }
-.xee-batch textarea::placeholder { color: var(--xee-muted); }
-.xee-panel .xee-error {
+.xee-radar-source textarea[aria-invalid=true] { border-color: #dc504a; }
+.xee-radar-source textarea::selection { background-color: #917df648; }
+.xee-radar-source .xee-error {
   position: absolute; pointer-events: none; width: max-content; max-width: 178px;
   padding: 7px 9px; border-radius: 8px; line-height: 1.4; text-wrap: balance;
   background: #fff2f0; color: #aa3027; box-shadow: var(--xee-shadow);
@@ -190,8 +123,6 @@
 .xee-error[data-side=right]::before { left: -4px; }
 .xee-error[data-side=above] { right: 8px; transform: translateY(-100%); }
 .xee-error[data-side=above]::before { right: 18px; top: 100%; }
-.xee-row { min-height: 36px; }
-.xee-row input[type=checkbox] { width: 15px; height: 15px; accent-color: #6741d9; cursor: pointer; }
 @container xee (max-width: 868px) {
   .xee-tools { top: 3.25rem; left: auto; right: 2.25rem; }
 }

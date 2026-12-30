@@ -1,10 +1,8 @@
-import { useMessages, format } from "../i18n"
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 import { sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw"
 import type { EditContext } from "../core/extensions"
-import { axisEnd, dataColor, isRadarConfig, MAX_DIMENSIONS, projectValue, type RadarConfig } from "./model"
+import { axisEnd, dataColor, isRadarConfig, projectValue, type RadarConfig } from "./model"
 import { type Radar, type RingPairs, updateRadar } from "./elements"
-import { Panel } from "./Panel"
 import { Preview } from "./Preview"
 import { GraphTools } from "./GraphTools"
 import { InlineField, type Field } from "./InlineField"
@@ -26,10 +24,9 @@ function release(drag: Drag | null) {
   if (drag?.target.hasPointerCapture(drag.id)) drag.target.releasePointerCapture(drag.id)
 }
 
-export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnchor, openPanel, closePanel, focusCanvas, commit }:
+export function RadarEditor({ api, instance, revision, menuOpen, openSource, focusCanvas, commit }:
   EditContext & { instance: Radar }) {
-  const m = useMessages()
-  const { center, radius, config } = instance
+  const { center, radii, config } = instance
   const [preview, show] = useState<RadarConfig | null>(null)
   const drag = useRef<Drag | null>(null)
   const [field, setField] = useState<Field | null>(null)
@@ -46,17 +43,6 @@ export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnc
   function begin(next: Field) {
     show(null)
     setField(next)
-  }
-
-  function insert() {
-    if (config.dims.length >= MAX_DIMENSIONS) return
-    const dims = config.dims.slice()
-    let n = dims.length + 1
-    while (dims.some(d => d.name === format(m.dimension, n))) n++
-    dims.push({ name: format(m.dimension, n), value: 50 })
-    const next = { ...config, dims }
-    pending.current = { field: { role: "label", index: dims.length - 1 }, config: next }
-    apply(next)
   }
 
   function edited(field: Field, text: string): RadarConfig {
@@ -149,10 +135,6 @@ export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnc
   }, [revision])
 
   useLayoutEffect(() => {
-    if (!panel && !drag.current) show(null)
-  }, [panel])
-
-  useLayoutEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key !== "Escape" || e.isComposing || !drag.current) return
       e.preventDefault()
@@ -185,12 +167,9 @@ export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnc
       drag.current = null
       release(current)
     }
-    if (!current.moved) {
-      if (finish && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) openPanel()
-      return
-    }
+    if (!current.moved) return
     const { index } = current
-    const end = axisEnd(center, radius, index, config.dims.length)
+    const end = axisEnd(center, radii, index, config.dims.length)
     const point = viewportCoordsToSceneCoords(e, api.getAppState())
     const value = projectValue(center, end, point)
     const next = { ...config, dims: config.dims.map((d, i) => i === index ? { ...d, value } : d) }
@@ -202,25 +181,27 @@ export function RadarEditor({ api, instance, revision, menuOpen, panel, panelAnc
   return <>
     {shown !== config && <Preview instance={instance} draft={elements} state={state} hideId={current?.id} />}
     {shown.dims.map(({ name, value }, i) => {
-      const point = axisEnd(center, radius * value / 100, i, shown.dims.length)
+      const point = axisEnd(center, radii, i, shown.dims.length, value / 100)
       const view = sceneCoordsToViewportCoords({ sceneX: point.x, sceneY: point.y }, state)
       return <button type="button" key={i} data-testid={`radar-handle-${i}`}
         className="xee-handle" aria-label={`${name} ${value}`}
         style={{ left: view.x - state.offsetLeft, top: view.y - state.offsetTop, color: ink }}
         onPointerDown={e => start(e, i)} onPointerMove={e => move(e, false)}
         onPointerUp={e => move(e, true)} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
+        onDoubleClick={e => {
+          e.stopPropagation()
+          if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) openSource()
+        }}
         onClick={e => {
           e.stopPropagation()
           if (e.detail === 0) begin({ role: config.showValues ? "value" : "label", index: i })
         }} />
     })}
     {!menuOpen && !field && !preview && <GraphTools api={api} chart={instance} state={state}
-      edit={begin} panel={panel ? panelAnchor : undefined}
+      edit={begin}
       remove={index => apply({ ...config, dims: config.dims.filter((_, i) => i !== index) })} />}
     {field && current?.type === "text" && <InlineField key={current.id} element={current}
       state={state} field={field} onFinish={finish}
       onPreview={v => show(v === null ? null : edited(field, v))} />}
-    {panel && <Panel state={state} chart={instance} draft={shown} change={apply} preview={show}
-      revision={revision} anchor={panelAnchor} insert={insert} close={closePanel} />}
   </>
 }

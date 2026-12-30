@@ -1,11 +1,13 @@
 import type { Messages } from "../i18n/locales/en"
 
+import { sourceLimit } from "../markdown/options"
+export { sourceLimit }
+
 type Diagnostic = { key: keyof Messages; value?: string }
 
 export type Run = { kind: "text"; value: string }
   | { kind: "math"; value: string; source: string; display: boolean }
   | { kind: "error"; value: string; message: Diagnostic }
-export const sourceLimit = 4096
 
 // One pass over the native source. Keep both escaped dollar signs and
 // unmatched delimiters literal, including normal writing about prices.
@@ -90,7 +92,7 @@ export function diagnose(run: Exclude<Run, { kind: "text" }>, error?: unknown): 
   return { source, message: formulaError(error), start: offset + start, end: offset + end }
 }
 
-function formulaError(error: unknown): Diagnostic {
+export function formulaError(error: unknown): Diagnostic {
   const { id, message } = (error ?? {}) as { id?: string; message?: string }
   const command = message?.match(/\\[a-zA-Z]{1,48}/)?.[0]
   switch (id) {

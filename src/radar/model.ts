@@ -1,3 +1,4 @@
+import { format } from "../i18n"
 import type { Messages } from "../i18n/locales/en"
 
 export type Point = { x: number; y: number }
@@ -16,15 +17,12 @@ export type RadarConfig = {
   showValues: boolean
 }
 
+const DEFAULT_VALUES = [90, 80, 65, 85, 70, 55] as const
+
 export const defaultConfig = (m: Messages): RadarConfig => ({
-  dims: [
-    { name: m.accuracy, value: 90 },
-    { name: m.timeliness, value: 80 },
-    { name: m.robustness, value: 65 },
-    { name: m.efficiency, value: 85 },
-    { name: m.coverage, value: 70 },
-    { name: m.prediction, value: 55 },
-  ],
+  dims: DEFAULT_VALUES.map((value, i) => ({
+    name: format(m.dimension, i + 1), value,
+  })),
   color: "#343a40",
   fillColor: "#a5d8ff",
   levels: 4,
@@ -104,13 +102,14 @@ export function parseDimensions(text: string): { dims: RadarConfig["dims"] } | {
   return dims.length < 3 ? { error: "tooFew" } : { dims }
 }
 
-export function axisEnd(center: Point, radius: number, index: number, count: number): Point {
+export function axisEnd(center: Point, radii: Point | number, index: number, count: number, ratio = 1): Point {
+  const { x, y } = typeof radii === "number" ? { x: radii, y: radii } : radii
   const angle = (2 * Math.PI * index) / count
   // Keep cardinal axes exactly horizontal or vertical for native resizing.
   const snap = (n: number) => Math.abs(n) < 1e-12 ? 0 : n
   return {
-    x: center.x + radius * snap(Math.sin(angle)),
-    y: center.y - radius * snap(Math.cos(angle)),
+    x: center.x + x * ratio * snap(Math.sin(angle)),
+    y: center.y - y * ratio * snap(Math.cos(angle)),
   }
 }
 

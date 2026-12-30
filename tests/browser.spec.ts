@@ -1,4 +1,4 @@
-import { locales } from "../src/i18n"
+import { format, locales } from "../src/i18n"
 import { expect, test, type Page } from "@playwright/test"
 import { readFile } from "node:fs/promises"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
@@ -6,6 +6,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 type TestWindow = Window & { __draw?: ExcalidrawImperativeAPI }
 type Point = { x: number; y: number }
 type Metadata = {
+  kind?: string; source?: string; schemaVersion?: number
   role: string
   index: number
   config?: {
@@ -16,20 +17,72 @@ type Metadata = {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
 const tools = (page: Page) => page.getByTitle("增强工具", { exact: true })
+const placementLabel = (page: Page) => page.getByTestId("placement-label")
+const radarGhost = (page: Page) => page.getByTestId("radar-ghost")
+const activeTool = (page: Page) => page.evaluate(() => (window as TestWindow).__draw!.getAppState().activeTool.type)
 const handle = (page: Page, index = 0) => page.getByTestId(`radar-handle-${index}`)
 const handles = (page: Page) => page.getByTestId(/^radar-handle-\d+$/)
-const panel = (page: Page) => page.getByRole("form", { name: "编辑雷达图" })
-const field = (page: Page, label: string) => panel(page).getByLabel(label, { exact: true })
-
+const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const batch = (page: Page) => field(page, "维度文本")
-async function batchLines(page: Page) {
-  return (await batch(page).inputValue()).split("\n")
+const levels = (page: Page) => field(page, "网格层数")
+const values = (page: Page) => field(page, "显示数值")
+
+function radarRows(s: Scene) {
+  return selected(s).meta!.config!.dims.map(d => d.name + " " + d.value)
 }
+
+async function checkRadarDraft(page: Page, source: string, group: string) {
+  await expect.poll(() => page.evaluate(group => {
+    const api = (window as TestWindow).__draw!
+    const state = api.getAppState()
+    const live = api.getSceneElements()
+    const drafts = live.filter(e => {
+      const tag = e.customData?.excalidrawExtensions
+      return tag?.kind === "radar" && tag.schemaVersion === 1 && tag.role === "source"
+    })
+    const [draft] = drafts
+    return {
+      originals: live.filter(e => e.groupIds.includes(group)).length,
+      drafts: drafts.length,
+      text: draft?.type === "text" ? draft.originalText : null,
+      groups: draft?.groupIds,
+      editing: !!draft && draft.id === state.editingTextElement?.id,
+      editingGroup: !!state.editingGroupId,
+      selected: Object.values(state.selectedElementIds).some(Boolean) ||
+        Object.values(state.selectedGroupIds).some(Boolean),
+    }
+  }, group)).toEqual({
+    originals: 0, drafts: 1, text: source || " ", groups: [],
+    editing: true, editingGroup: false, selected: false,
+  })
+}
+
+async function editData(page: Page, label = "维度文本", at?: Point) {
+  const s = await scene(page)
+  const [c, end] = member(s, "axis", 0).points
+  // Avoid the center itself, where several zero-valued handles can coincide.
+  const offset = Math.hypot(end.x - c.x, end.y - c.y) * .18
+  const p = view(s, { x: c.x + (at?.x ?? offset), y: c.y + (at?.y ?? offset) })
+  await page.mouse.dblclick(p.x, p.y)
+  const input = field(page, label)
+  await expect(input).toBeFocused()
+  await expect(handles(page)).toHaveCount(0)
+  await checkRadarDraft(page, radarRows(s).join("\n"), selected(s).group)
+  return input
+}
+
+async function chartRows(page: Page) {
+  return radarRows(await scene(page))
+}
+
 async function commitLines(page: Page, lines: string[]) {
-  await batch(page).fill(lines.join("\n"))
-  await batch(page).press("Control+Enter")
-  await expect(batch(page)).not.toBeFocused()
+  const input = await editData(page)
+  await input.fill(lines.join("\n"))
+  await input.press("Control+Enter")
+  await expect(input).toHaveCount(0)
+  await expect(handles(page)).toHaveCount(lines.length)
 }
+
 function dataPoint(s: Scene, index: number) {
   return selected(s)?.points[index]
 }
@@ -55,6 +108,7 @@ async function scene(page: Page) {
     const { scrollX, scrollY, offsetLeft, offsetTop, width, height, zoom, selectedElementIds } = api.getAppState()
     const elements = api.getSceneElements().map(el => ({
       id: el.id, type: el.type, x: el.x, y: el.y, width: el.width, height: el.height,
+      fileId: el.type === "image" ? el.fileId : null,
       group: el.groupIds[0], selected: !!selectedElementIds[el.id],
       text: el.type === "text" ? el.text : "",
       fontSize: el.type === "text" ? el.fontSize : null,
@@ -79,8 +133,18 @@ function axisPoint(s: Scene, index: number, percent: number) {
   return { x: c.x + (e.x - c.x) * percent / 100, y: c.y + (e.y - c.y) * percent / 100 }
 }
 
-async function insert(page: Page, floating = true) {
-  const count = polygons(await scene(page)).length
+async function checkNewChart(page: Page, m = locales["zh-CN"]) {
+  const initial = [90, 80, 65, 85, 70, 55].map((value, i) => format(m.dimension, i + 1) + " " + value)
+  await expect(handles(page)).toHaveCount(6)
+  await expect(field(page, m.batch)).toHaveCount(0)
+  await expect(page.locator(".xee-radar-source")).toHaveCount(0)
+  await expect(placementLabel(page)).toBeHidden()
+  await expect(radarGhost(page)).toBeHidden()
+  await expect.poll(() => activeTool(page)).toBe("selection")
+  expect(await chartRows(page)).toEqual(initial)
+}
+
+async function armChart(page: Page, floating = true) {
   await tools(page).click()
   const sidebar = page.getByRole("tabpanel")
   if (floating) {
@@ -91,11 +155,29 @@ async function insert(page: Page, floating = true) {
     await sidebar.getByRole("button", { name: "雷达图", exact: true }).click()
     await expect(sidebar).toBeHidden()
   }
-  await expect.poll(async () => polygons(await scene(page)).length).toBe(count + 1)
-  await expect(handles(page)).toHaveCount(6)
-  await expect(panel(page)).toBeVisible()
+  await expect.poll(() => activeTool(page)).toBe("custom")
+  await expect(batch(page)).toHaveCount(0)
+}
+
+function midpoint(s: Scene) {
+  return { x: s.offsetLeft + s.width / 2, y: s.offsetTop + s.height / 2 }
+}
+
+async function dragCenteredChart(page: Page, m = locales["zh-CN"]) {
+  const before = await scene(page)
+  const { x, y } = midpoint(before)
+  const radius = 164 * before.zoom
+  await drag(page, { x: x - radius, y: y - radius }, { x: x + radius, y: y + radius })
+  await expect.poll(async () => polygons(await scene(page)).length).toBe(polygons(before).length + 1)
+  await checkNewChart(page, m)
+}
+
+async function insert(page: Page, floating = true) {
+  await armChart(page, floating)
+  await dragCenteredChart(page)
+  await expect(page.locator(".xee-panel")).toHaveCount(0)
   await expect(page.getByTestId("radar-add-axis")).toHaveCount(0)
-  await expect(button(page, "添加维度")).toBeVisible()
+  await expect(button(page, "添加维度")).toHaveCount(0)
   await expect(button(page, "编辑数据")).toHaveCount(0)
   const s = await scene(page)
   expect(s.elements.filter(el => el.group === selected(s).group).every(el => el.selected)).toBe(true)
@@ -107,12 +189,6 @@ async function drag(page: Page, from: Point, to: Point) {
   await page.mouse.down()
   await page.mouse.move(to.x, to.y, { steps: 12 })
   await page.mouse.up()
-}
-
-async function movePanel(page: Page, dx: number, dy = 0) {
-  const grip = (await button(page, "移动面板").boundingBox())!
-  const from = { x: grip.x + 10, y: grip.y + 10 }
-  await drag(page, from, { x: from.x + dx, y: from.y + dy })
 }
 
 async function startVertexDrag(page: Page, index: number, percent: number) {
@@ -133,7 +209,7 @@ async function startVertexDrag(page: Page, index: number, percent: number) {
 async function dragVertex(page: Page, index: number, percent: number, cancel?: "Escape" | "pointercancel") {
   const s = await startVertexDrag(page, index, percent)
   if (cancel) {
-    await expect(handle(page, index)).toHaveAccessibleName(`时效性 ${percent}`)
+    await expect(handle(page, index)).toHaveAccessibleName(`${selected(s).meta!.config!.dims[index].name} ${percent}`)
     expect(selected(await scene(page)).meta).toEqual(selected(s).meta)
     if (cancel === "Escape") await page.keyboard.press("Escape")
     else await handle(page, index).dispatchEvent("pointercancel", { pointerId: 1 })
@@ -174,9 +250,12 @@ async function moveGroup(page: Page, dx: number, dy: number) {
   await expect(handle(page)).toBeVisible()
 }
 
-async function exportFile(page: Page) {
+async function exportFile(page: Page, mode: "click" | "snapshot" = "click") {
   const pending = page.waitForEvent("download")
-  await button(page, "导出").click()
+  const trigger = button(page, "导出")
+  // Capture what autosave sees without a pointer-down committing the current editor.
+  if (mode === "snapshot") await trigger.evaluate((el: HTMLElement) => el.click())
+  else await trigger.click()
   const file = await pending
   expect(file.suggestedFilename()).toMatch(/\.excalidraw$/)
   const chunks: Buffer[] = []
@@ -198,6 +277,451 @@ test.beforeEach(async ({ context, page, baseURL }) => {
   await open(page)
 })
 
+const palette = (page: Page) => page.getByRole("group", { name: "标注模式", exact: true })
+async function annotate(page: Page) {
+  await tools(page).click()
+  await button(page, "标注模式").click()
+  await expect(palette(page)).toBeVisible()
+  await expect(page.locator(".xee-ink-strip")).toHaveCount(0)
+}
+const inkInspector = (page: Page) => page.getByRole("region", { name: "选定形状操作" })
+async function inkScene(page: Page) {
+  return page.evaluate(() => {
+    const api = (window as TestWindow).__draw!
+    const state = api.getAppState()
+    return {
+      tool: state.activeTool.type,
+      style: [state.currentItemStrokeColor, state.currentItemStrokeWidth, state.currentItemOpacity],
+      strokes: api.getSceneElements().filter(e => e.type === "freedraw").map(e => ({
+        id: e.id, points: e.points.length, width: e.strokeWidth, color: e.strokeColor, opacity: e.opacity,
+        meta: e.customData?.excalidrawExtensions,
+      })),
+    }
+  })
+}
+const mark = (page: Page, y: number) => drag(page, { x: 400, y }, { x: 760, y: y + 30 })
+
+test("Annotations use native ink, separate brush settings and one undo per stroke or sweep", async ({ page }) => {
+  const before = await inkScene(page)
+  const positions = () => Promise.all(["更多工具", "增强工具", "撤销", "重做"].map(async name => {
+    const box = await button(page, name).boundingBox()
+    expect(box).not.toBeNull()
+    return box!
+  }))
+  const original = await positions()
+  await annotate(page)
+  expect(await positions()).toEqual(original)
+  const redo = original[3]
+  const controls = (await palette(page).boundingBox())!
+  const gap = controls.x - redo.x - redo.width
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThanOrEqual(20)
+  expect(Math.abs(controls.y + controls.height / 2 - redo.y - redo.height / 2)).toBeLessThan(4)
+  await expect(palette(page).getByRole("button", { name: "蓝色" })).toHaveCount(0)
+  await expect(palette(page).getByRole("button", { name: "粗", exact: true })).toHaveCount(0)
+  await tools(page).click()
+  await expect(page.locator(".xee-choices").getByRole("button")).toHaveText(["Markdown", "雷达图", "标注模式"])
+  await page.keyboard.press("Escape")
+  await expect(page.locator(".xee-choices")).toBeHidden()
+  await expect(palette(page)).toBeVisible()
+  await mark(page, 300)
+  const [pen] = (await inkScene(page)).strokes
+  expect(pen.points).toBeGreaterThan(9)
+  expect(pen).toMatchObject({ color: "#e03131", opacity: 100, width: 2,
+    meta: { kind: "annotation", schemaVersion: 1, brush: "pen" } })
+  await inkInspector(page).getByRole("button", { name: "#1971c2", exact: true }).click()
+  await inkInspector(page).getByTitle("特粗", { exact: true }).click()
+  expect((await inkScene(page)).style).toEqual(["#1971c2", 4, 100])
+  await button(page, "荧光笔").click()
+  await mark(page, 390)
+  const pair = (await inkScene(page)).strokes
+  expect(pair[1]).toMatchObject({ opacity: 42, color: "#ffda21", width: 7,
+    meta: { brush: "highlighter", owner: pen.meta.owner } })
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => (await inkScene(page)).strokes).toEqual([pen])
+  await page.keyboard.press("Control+Shift+z")
+  await expect.poll(async () => (await inkScene(page)).strokes).toEqual(pair)
+  await palette(page).getByRole("button", { name: "画笔", exact: true }).click()
+  expect((await inkScene(page)).style).toEqual(["#1971c2", 4, 100])
+  await button(page, "清除我的标注").click()
+  await expect.poll(async () => (await inkScene(page)).strokes).toEqual([])
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => (await inkScene(page)).strokes).toEqual(pair)
+  await button(page, "结束标注").click()
+  await expect(palette(page)).toBeHidden()
+  expect(await positions()).toEqual(original)
+  expect(await inkScene(page)).toEqual({ ...before, strokes: pair })
+})
+
+test("Annotations distinguish two authors after export and preserve ordinary strokes and charts", async ({ page, context }) => {
+  const original = await insert(page)
+  await page.mouse.click(350, 260)
+  await page.keyboard.press("p")
+  await expect.poll(async () => (await inkScene(page)).tool).toBe("freedraw")
+  await mark(page, 290)
+  await annotate(page)
+  await mark(page, 360)
+  const [plain, theirs] = (await inkScene(page)).strokes
+  expect(plain.meta).toBeUndefined()
+  const file = await exportFile(page)
+  const peer = await context.newPage()
+  await open(peer, true)
+  await loadFile(peer, file)
+  expect((await inkScene(peer)).strokes).toEqual([plain, theirs])
+  await open(peer)
+  await loadFile(peer, file)
+  await annotate(peer)
+  await mark(peer, 460)
+  const own = (await inkScene(peer)).strokes[2]
+  expect(own.meta.owner).not.toEqual(theirs.meta.owner)
+  await button(peer, "清除我的标注").click()
+  await expect.poll(async () => (await inkScene(peer)).strokes).toEqual([plain, theirs])
+  await button(peer, "清除标注").click()
+  await button(peer, "清除全部标注").click()
+  await expect.poll(async () => (await inkScene(peer)).strokes).toEqual([plain])
+  expect(polygons(await scene(peer))[0].meta).toEqual(selected(original).meta)
+  await peer.keyboard.press("Control+z")
+  await expect.poll(async () => (await inkScene(peer)).strokes).toEqual([plain, theirs])
+  await peer.close()
+})
+
+test("Annotations keep distinct owners and undoable deletions when two editors exchange scenes", async ({ page, context }) => {
+  const peer = await context.newPage()
+  await open(peer)
+  await annotate(page)
+  await annotate(peer)
+  // Relay the latest native scene at deterministic points in this test only.
+  // No accounts, shared extension state, backend or transport assumptions.
+  async function relay(source: Page, target: Page) {
+    const elements = await source.evaluate(() => (window as TestWindow).__draw!.getSceneElementsIncludingDeleted())
+    await target.evaluate(elements => {
+      ;(window as TestWindow).__draw!.updateScene({ elements, captureUpdate: "NEVER" })
+    }, elements)
+  }
+  await page.mouse.move(480, 400)
+  await page.mouse.down()
+  await page.mouse.move(630, 480, { steps: 8 })
+  await relay(page, peer)
+  const [partial] = (await inkScene(peer)).strokes
+  expect(partial.meta.kind).toBe("annotation")
+  await page.mouse.move(750, 480, { steps: 8 })
+  await page.mouse.up()
+  await relay(page, peer)
+  const [first] = (await inkScene(peer)).strokes
+  expect(first.points).toBeGreaterThan(partial.points)
+  expect(first.meta.owner).toEqual(partial.meta.owner)
+  await expect(button(peer, "清除我的标注")).toBeDisabled()
+  await mark(peer, 500)
+  const second = (await inkScene(peer)).strokes[1]
+  await relay(peer, page)
+  await button(page, "清除我的标注").click()
+  await relay(page, peer)
+  expect((await inkScene(peer)).strokes).toEqual([second])
+  await page.keyboard.press("Control+z")
+  await relay(page, peer)
+  expect((await inkScene(peer)).strokes).toEqual([first, second])
+  await button(peer, "清除标注").click()
+  await button(peer, "清除全部标注").click()
+  await relay(peer, page)
+  expect((await inkScene(page)).strokes).toEqual([])
+  await peer.close()
+})
+
+test("Annotations respect the sidebar, Escape, native tool changes and read-only transitions", async ({ page }) => {
+  await page.goto("/?floating=0&e2e=1")
+  await ready(page)
+  const { style } = await inkScene(page)
+  await annotate(page)
+  await button(page, "荧光笔").click()
+  await page.keyboard.press("Escape")
+  await expect(palette(page)).toBeHidden()
+  expect((await inkScene(page)).style).toEqual(style)
+  await annotate(page)
+  await page.keyboard.press("r")
+  await expect(palette(page)).toBeHidden()
+  expect(await inkScene(page)).toMatchObject({ tool: "rectangle", style })
+  await annotate(page)
+  await button(page, "只读").click()
+  await expect(palette(page)).toBeHidden()
+  await button(page, "退出只读").click()
+  await expect(palette(page)).toBeHidden()
+  expect((await inkScene(page)).style).toEqual(style)
+  await page.mouse.click(470, 410)
+  await page.keyboard.press("p")
+  await mark(page, 440)
+  expect((await inkScene(page)).strokes[0].meta).toBeUndefined()
+})
+
+async function hoverRadar(page: Page, point: Point) {
+  await page.mouse.move(point.x, point.y)
+  await expect(placementLabel(page)).toHaveCount(0)
+  await expect(radarGhost(page)).toBeHidden()
+  await expect.poll(() => page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)!).cursor, point))
+    .toBe("crosshair")
+}
+
+async function checkRadarGhost(page: Page, x: number, y: number, width: number, height: number) {
+  await expect(radarGhost(page)).toBeVisible()
+  await expect(radarGhost(page)).toHaveCSS("pointer-events", "none")
+  await expect(placementLabel(page)).toHaveCount(0)
+  await expect(batch(page)).toHaveCount(0)
+  await expect(handles(page)).toHaveCount(0)
+  await expect.poll(async () => {
+    const box = (await radarGhost(page).boundingBox())!
+    return Math.max(Math.abs(box.x - x), Math.abs(box.y - y), Math.abs(box.width - width), Math.abs(box.height - height))
+  }).toBeLessThan(1)
+}
+
+async function checkRadarPreview(page: Page) {
+  const ghost = radarGhost(page)
+  await expect(ghost).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  const labels = ghost.locator("svg text")
+  await expect(labels).toHaveCount(12)
+  await expect(ghost.locator(".xee-sizing")).toHaveCSS("opacity", "0")
+  await expect(ghost.locator(".xee-draft")).toHaveCSS("opacity", "1")
+  expect(await labels.allTextContents()).toEqual(expect.arrayContaining([
+    "维度1", "维度2", "维度3", "维度4", "维度5", "维度6", "90", "80", "65", "85", "70", "55",
+  ]))
+  await expect(ghost.locator("svg path").first()).toBeVisible()
+  await expect(ghost.locator("svg > rect[fill]:not([fill=none]):not([fill=transparent])")).toHaveCount(0)
+  await expect(page.locator(".xee-preview")).toHaveCount(0)
+}
+
+function checkPlacement(s: Scene, point: Point, rx: number, ry = rx) {
+  const count = selected(s).meta!.config!.dims.length
+  for (let i = 0; i < count; i++) {
+    const [c, e] = member(s, "axis", i).points
+    expect(view(s, c).x).toBeCloseTo(point.x, 1)
+    expect(view(s, c).y).toBeCloseTo(point.y, 1)
+    expect(e.x - c.x).toBeCloseTo(rx * Math.sin(2 * Math.PI * i / count), 1)
+    expect(e.y - c.y).toBeCloseTo(-ry * Math.cos(2 * Math.PI * i / count), 1)
+  }
+}
+
+async function checkChartFonts(page: Page, count: number, size: number) {
+  await expect.poll(async () => {
+    const s = await scene(page)
+    return s.elements.filter(e => e.group === selected(s)?.group && e.type === "text").map(e => e.fontSize)
+  }).toEqual(Array(2 * count).fill(size))
+}
+
+test("Radar placement ignores clicks, then creates one selected chart on the next drag", async ({ page }) => {
+  const point = { x: 570, y: 332 }
+  const before = await allRecords(page)
+  await armChart(page)
+  expect(await allRecords(page)).toEqual(before)
+  await hoverRadar(page, point)
+  expect(await allRecords(page)).toEqual(before)
+  await page.mouse.down()
+  await expect(radarGhost(page)).toBeHidden()
+  expect(await allRecords(page)).toEqual(before)
+  await page.mouse.up()
+  await expect.poll(() => activeTool(page)).toBe("custom")
+  await expect(batch(page)).toHaveCount(0)
+  await expect(handles(page)).toHaveCount(0)
+  expect(await allRecords(page)).toEqual(before)
+  await drag(page, { x: 406, y: 168 }, { x: 734, y: 496 })
+  await checkNewChart(page)
+  checkPlacement(await scene(page), point, 164)
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => (await scene(page)).elements).toHaveLength(0)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(handles(page)).toHaveCount(6)
+  await expect(batch(page)).toHaveCount(0)
+  checkPlacement(await scene(page), point, 164)
+})
+
+test("Radar placement drag uses opposite corners at zoom and preserves wide charts on reopen", async ({ page }) => {
+  const point = { x: 445, y: 303 }
+  const center = { x: point.x + 250, y: point.y + 124 }
+  await page.mouse.move(515, 365)
+  await page.keyboard.down("Control")
+  await page.mouse.wheel(0, -100)
+  await page.keyboard.up("Control")
+  await expect.poll(async () => (await scene(page)).zoom).toBeGreaterThan(1)
+  const before = await allRecords(page)
+  await armChart(page)
+  await hoverRadar(page, point)
+  await page.mouse.down()
+  await page.mouse.move(point.x + 500, point.y + 248, { steps: 8 })
+  await checkRadarGhost(page, point.x, point.y, 500, 248)
+  await checkRadarPreview(page)
+  expect(await allRecords(page)).toEqual(before)
+  await page.mouse.up()
+  await checkNewChart(page)
+  const s = await scene(page)
+  expect(polygons(s)).toHaveLength(1)
+  const rx = 250 / s.zoom, ry = 124 / s.zoom
+  checkPlacement(s, center, rx, ry)
+  await checkChartFonts(page, 6, 20)
+  await dragVertex(page, 1, 50)
+  await checkVertex(page, 1, 50)
+  await page.getByRole("region", { name: "选定形状操作" }).getByTitle("大", { exact: true }).click()
+  await checkChartFonts(page, 6, 28)
+  await commitLines(page, ["A 90", "B 50", "C 100", "D 20"])
+  checkPlacement(await scene(page), center, rx, ry)
+  await checkChartFonts(page, 4, 28)
+  await loadFile(page, await exportFile(page))
+  const reopened = await scene(page)
+  const originalCenter = member(s, "axis", 0).points[0]
+  const target = view(reopened, originalCenter)
+  await page.mouse.click(target.x, target.y)
+  await expect(handles(page)).toHaveCount(4)
+  checkPlacement(await scene(page), target, rx, ry)
+  await checkVertex(page, 1, 50)
+  await dragVertex(page, 0, 60)
+  await checkVertex(page, 0, 60)
+  await checkChartFonts(page, 4, 28)
+})
+
+test("Radar placement updates a reverse drag on Shift press and release without pointer movement", async ({ page }) => {
+  await armChart(page)
+  await hoverRadar(page, { x: 890, y: 645 })
+  await page.mouse.down()
+  await page.mouse.move(690, 285, { steps: 6 })
+  await checkRadarGhost(page, 690, 285, 200, 360)
+  await page.keyboard.down("Shift")
+  await checkRadarGhost(page, 530, 285, 360, 360)
+  await page.keyboard.up("Shift")
+  await checkRadarGhost(page, 690, 285, 200, 360)
+  await page.keyboard.down("Shift")
+  await checkRadarGhost(page, 530, 285, 360, 360)
+  await checkRadarPreview(page)
+  expect(await allRecords(page)).toHaveLength(0)
+  await page.mouse.up()
+  await page.keyboard.up("Shift")
+  await checkNewChart(page)
+  checkPlacement(await scene(page), { x: 710, y: 465 }, 180)
+  await checkChartFonts(page, 6, 20)
+})
+
+test("Radar placement previews a tiny outline then a transparent native chart without clamping the drag", async ({ page }) => {
+  await armChart(page)
+  await hoverRadar(page, { x: 510, y: 545 })
+  await page.mouse.down()
+  await page.mouse.move(516, 541)
+  await checkRadarGhost(page, 510, 541, 6, 4)
+  await expect(radarGhost(page).locator(".xee-sizing")).toHaveCSS("opacity", "1")
+  await expect(radarGhost(page).locator(".xee-sizing")).toHaveCSS("outline-width", "1px")
+  await expect(radarGhost(page).locator("svg text")).toHaveCount(0)
+  expect(await allRecords(page)).toHaveLength(0)
+  await page.mouse.move(670, 445)
+  await checkRadarGhost(page, 510, 445, 160, 100)
+  await checkRadarPreview(page)
+  expect(await allRecords(page)).toHaveLength(0)
+  await page.mouse.up()
+  await checkNewChart(page)
+  checkPlacement(await scene(page), { x: 590, y: 495 }, 80, 50)
+  await checkChartFonts(page, 6, 20)
+})
+
+test("Twelve rows stay clear of a flat grid at native font sizes", async ({ page }) => {
+  await armChart(page)
+  await drag(page, { x: 420, y: 355 }, { x: 980, y: 495 })
+  await checkNewChart(page)
+  const input = await editData(page)
+  await input.fill(Array.from({ length: 12 }, (_, i) => "维度" + (i + 1) + " " + (35 + 5 * i)).join("\n"))
+  await input.press("Control+Enter")
+  const inspector = page.getByRole("region", { name: "选定形状操作" })
+  for (const [title, size] of [["中", 20], ["加大", 36], ["小", 16], ["大", 28]] as const) {
+    if (size !== 20) await inspector.getByTitle(title, { exact: true }).click()
+    await checkChartFonts(page, 12, size)
+    await expect(handles(page)).toHaveCount(12)
+    await expect.poll(async () => {
+      const s = await scene(page)
+      const c = member(s, "axis", 0).points[0]
+      const texts = s.elements.filter(e => e.type === "text")
+      const overlaps = texts.filter((e, i) => {
+        const dx = Math.max(0, e.x - c.x, c.x - e.x - e.width)
+        const dy = Math.max(0, e.y - c.y, c.y - e.y - e.height)
+        if (Math.hypot(dx / 280, dy / 70) < 1 - 1e-6) return true
+        return texts.slice(i + 1).some(t => e.x < t.x + t.width && e.x + e.width > t.x &&
+          e.y < t.y + t.height - 0.01 && e.y + e.height > t.y + 0.01)
+      })
+      return overlaps.map(e => e.text)
+    }).toEqual([])
+  }
+  await inspector.getByTitle("圆润", { exact: true }).click()
+  await expect.poll(async () => member(await scene(page), "ring", 3).type).toBe("ellipse")
+  const s = await scene(page)
+  expect(member(s, "ring", 3).width).toBeCloseTo(560, 6)
+  expect(member(s, "ring", 3).height).toBeCloseTo(140, 6)
+  for (const e of s.elements.filter(e => e.meta?.role === "marker")) expect(e.width).toBeCloseTo(e.height)
+  await page.mouse.click(330, 730)
+  await page.mouse.click(932, 438)
+  await expect(handles(page)).toHaveCount(12)
+})
+
+test("Radar placement cancels on Escape or a native tool switch without leaving a chart", async ({ page }) => {
+  await drawRectangle(page)
+  const before = await allRecords(page)
+  const point = { x: 790, y: 450 }
+  for (const [key, tool] of [["Escape", "selection"], ["r", "rectangle"]] as const) {
+    await armChart(page)
+    await hoverRadar(page, point)
+    await page.keyboard.press(key)
+    await expect.poll(() => activeTool(page)).toBe(tool)
+    await page.mouse.move(point.x + 50, point.y)
+    await expect(placementLabel(page)).toBeHidden()
+    await expect(radarGhost(page)).toBeHidden()
+    await expect(batch(page)).toHaveCount(0)
+    expect(await allRecords(page)).toEqual(before)
+  }
+  await drag(page, point, { x: 960, y: 590 })
+  await expect.poll(async () => (await scene(page)).elements.map(e => e.type)).toEqual(["rectangle", "rectangle"])
+})
+
+test("Pan before placing a radar and cancel mid-drag without inserting anything", async ({ page }) => {
+  const point = { x: 620, y: 414 }
+  const before = await scene(page)
+  await armChart(page)
+  await hoverRadar(page, point)
+  await page.keyboard.down("Space")
+  await expect(placementLabel(page)).toBeHidden()
+  await drag(page, point, { x: 720, y: 474 })
+  await page.keyboard.up("Space")
+  await expect.poll(async () => (await scene(page)).scrollX).not.toBe(before.scrollX)
+  await hoverRadar(page, point)
+  await page.mouse.down()
+  await page.mouse.move(750, 530, { steps: 5 })
+  await expect(radarGhost(page)).toBeVisible()
+  await page.keyboard.press("Escape")
+  await page.mouse.up()
+  await expect.poll(() => activeTool(page)).toBe("selection")
+  await expect(radarGhost(page)).toBeHidden()
+  await expect(placementLabel(page)).toBeHidden()
+  expect(await allRecords(page)).toHaveLength(0)
+})
+
+test("Double-click a new chart to paste data and keep its editor closed on redo", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  const text = "测试 A\t0\n测试 B\t77\n测试 C\t100"
+  const initial = await insert(page)
+  // Use the empty area so selecting a line does not add a native history step.
+  const input = await editData(page, "维度文本", { x: 125, y: -35 })
+  await expect(input).toHaveValue(radarRows(initial).join("\n"))
+  expect(await input.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]))
+    .toEqual([0, (await input.inputValue()).length])
+  await page.evaluate(text => navigator.clipboard.writeText(text), text)
+  await page.keyboard.press("Control+v")
+  await expect(input).toHaveValue(text)
+  await page.keyboard.press("Control+Enter")
+  await expect(handles(page)).toHaveCount(3)
+  const expected = ["测试 A 0", "测试 B 77", "测试 C 100"]
+  expect(await chartRows(page)).toEqual(expected)
+  await page.keyboard.press("Control+z")
+  await expect(handles(page)).toHaveCount(6)
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => polygons(await scene(page))).toHaveLength(0)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(handles(page)).toHaveCount(6)
+  await expect(input).toHaveCount(0)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(handles(page)).toHaveCount(3)
+  await expect(input).toHaveCount(0)
+  expect(await chartRows(page)).toEqual(expected)
+})
+
 test("Insert a six-axis chart and undo a vertex drag", async ({ page }) => {
   const initial = await insert(page)
   expect(selected(initial).meta!.config!.dims.map(d => d.value)).toEqual([90, 80, 65, 85, 70, 55])
@@ -217,11 +741,11 @@ test("Insert a six-axis chart and undo a vertex drag", async ({ page }) => {
   for (const cancel of ["Escape", "pointercancel"] as const) {
     await dragVertex(page, 1, 35, cancel)
     await checkVertex(page, 1, 50)
-    await expect(handle(page, 1)).toHaveAccessibleName("时效性 50")
+    await expect(handle(page, 1)).toHaveAccessibleName("维度2 50")
   }
   await page.mouse.click(310, 690)
   await expect(handles(page)).toHaveCount(0)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toBeHidden()
 })
 
 test("Pan, zoom, move and resize charts with three to twelve axes", async ({ page }) => {
@@ -258,16 +782,15 @@ test("Pan, zoom, move and resize charts with three to twelve axes", async ({ pag
     await dragVertex(page, i, -15)
     await checkVertex(page, i, 0)
   }
-  await expect(batch(page)).toBeVisible()
-  await expect(panel(page).getByRole("button", { name: /^(应用|取消)$/ })).toHaveCount(0)
-  const lines = await batchLines(page)
+  const lines = await chartRows(page)
+  await editData(page)
+  await expect(button(page, "应用")).toHaveCount(0)
   lines[0] = "准确率 75"
   lines[1] = "中文维度名称 45"
   await batch(page).fill(lines.join("\n"))
-  await expect(handle(page, 0)).toHaveAccessibleName("准确率 75")
-  await expect(handle(page, 1)).toHaveAccessibleName("中文维度名称 45")
-  await checkVertex(page, 0, 0)
-  await checkVertex(page, 1, 0)
+  await expect(handles(page)).toHaveCount(0)
+  await expect(batch(page)).toHaveValue(lines.join("\n"))
+  await checkRadarDraft(page, lines.join("\n"), selected(initial).group)
   await batch(page).press("Control+Enter")
   await checkVertex(page, 0, 75)
   await checkVertex(page, 1, 45)
@@ -275,11 +798,11 @@ test("Pan, zoom, move and resize charts with three to twelve axes", async ({ pag
   await expect(handles(page)).toHaveCount(3)
   await page.keyboard.press("Control+z")
   await expect(handles(page)).toHaveCount(4)
-  expect((await batchLines(page))[3]).toBe("资源效率 85")
+  expect((await chartRows(page))[3]).toBe("维度4 85")
   await checkVertex(page, 3, 85)
   await page.keyboard.press("Control+Shift+z")
   await expect(handles(page)).toHaveCount(3)
-  expect(await batchLines(page)).toHaveLength(3)
+  expect(await chartRows(page)).toHaveLength(3)
   await checkVertex(page, 0, 75)
   await checkVertex(page, 1, 45)
   const triangle = await scene(page)
@@ -292,44 +815,43 @@ test("Pan, zoom, move and resize charts with three to twelve axes", async ({ pag
     else if (el.meta?.role === "marker") expect(el.type).toBe("ellipse")
     else expect(el.points).toHaveLength(el.meta?.role === "axis" ? 2 : 4)
   }
-  await batch(page).fill("准确率 75\n中文维度名称 45")
-  await expect(panel(page).getByRole("alert")).toContainText("至少")
-  await batch(page).press("Escape")
-  for (let i = 3; i < 12; i++) {
-    await button(page, "添加维度").click()
-    await page.getByLabel("原位修改名称 " + (i + 1), { exact: true }).press("Escape")
-  }
-  await expect(button(page, "添加维度")).toBeDisabled()
+  const input = await editData(page)
+  await input.fill("准确率 75\n中文维度名称 45")
+  await input.press("Control+Enter")
+  await expect(page.getByRole("alert")).toContainText("至少")
+  await input.press("Escape")
+  const full = [...lines.slice(0, 3), ...Array.from({ length: 9 }, (_, i) => "维度 " + (i + 4) + " 50")]
+  await commitLines(page, full)
   await expect(handles(page)).toHaveCount(12)
   await dragVertex(page, 11, 90)
   await checkVertex(page, 11, 90)
-  expect((await batchLines(page))[11]).toBe("维度 12 90")
+  expect((await chartRows(page))[11]).toBe("维度 12 90")
+  await editData(page)
   await batch(page).press("Control+a")
   await batch(page).press("Backspace")
   await expect(batch(page)).toHaveValue("")
+  await expect(handles(page)).toHaveCount(0)
+  await batch(page).press("Escape")
+  await expect(batch(page)).toHaveCount(0)
   await expect(handles(page)).toHaveCount(12)
-  await button(page, "关闭面板").click()
-  await expect(panel(page)).toHaveCount(0)
   await checkVertex(page, 1, 45)
   const topLabel = labelCenter(await scene(page), 0)
   await page.mouse.click(290, 780)
   await expect(handles(page)).toHaveCount(0)
   await page.mouse.click(topLabel.x, topLabel.y)
-  await expect(batch(page)).toBeVisible()
-  const twelve = await batchLines(page)
+  await expect(batch(page)).toHaveCount(0)
+  const twelve = await chartRows(page)
   expect(twelve[1]).toBe("中文维度名称 45")
   await commitLines(page, [twelve[1], twelve[0], ...twelve.slice(2)])
   await checkVertex(page, 0, 45)
-  await page.getByRole("combobox", { name: "网格层数" }).selectOption("5")
-  await field(page, "显示数值").uncheck()
   await expect.poll(async () => selected(await scene(page))?.meta?.config).toMatchObject({
-    levels: 5, showValues: false,
+    levels: 4, showValues: true,
   })
   const styled = await scene(page)
   expect(member(styled, "label", 0).text).toBe("中文维度名称")
-  expect(styled.elements.filter(el => el.meta?.role === "ring")).toHaveLength(5)
-  expect(styled.elements.filter(el => el.meta?.role === "value")).toHaveLength(0)
-  await expect(panel(page)).toBeVisible()
+  expect(styled.elements.filter(el => el.meta?.role === "ring")).toHaveLength(4)
+  expect(styled.elements.filter(el => el.meta?.role === "value")).toHaveLength(12)
+  await expect(batch(page)).toHaveCount(0)
 })
 
 test("Copy, ungroup, undo and isolate unrelated selections", async ({ page, context }) => {
@@ -350,7 +872,7 @@ test("Copy, ungroup, undo and isolate unrelated selections", async ({ page, cont
   const from = labelCenter(s, 0)
   await page.keyboard.press("Control+Shift+g")
   await expect(handles(page)).toHaveCount(0)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toBeHidden()
   await page.mouse.click(290, 780)
   await drag(page, from, { x: from.x - 45, y: from.y - 35 })
   const moved = await scene(page)
@@ -375,12 +897,12 @@ test("Copy, ungroup, undo and isolate unrelated selections", async ({ page, cont
 
   await button(page, "只读").click()
   await expect(handles(page)).toHaveCount(0)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toBeHidden()
   await expect(tools(page)).toBeHidden()
   await button(page, "退出只读").click()
   await page.keyboard.press("Control+a")
   await expect(handles(page)).toHaveCount(0)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toBeHidden()
 
   const file = await exportFile(page)
   for (const scenario of ["普通分组", "损坏配置", "未知版本"]) {
@@ -403,7 +925,7 @@ test("Copy, ungroup, undo and isolate unrelated selections", async ({ page, cont
       await fresh.mouse.click(position.x, position.y)
       await expect.poll(async () => (await scene(fresh)).elements.filter(e => e.selected).length).toBeGreaterThan(1)
       await expect(handles(fresh)).toHaveCount(0)
-      await expect(panel(fresh)).toBeHidden()
+      await expect(batch(fresh)).toBeHidden()
       await fresh.close()
     })
   }
@@ -425,8 +947,6 @@ test("Restore drawings across reloads, file imports and plain canvases", async (
   await moveGroup(page, -230, 0)
   await insert(page)
   await moveGroup(page, 185, 0)
-  // The second chart has moved under its stationary panel.
-  await movePanel(page, 185)
   await dragVertex(page, 1, 50)
   await checkVertex(page, 1, 50)
   const saved = await scene(page)
@@ -465,10 +985,10 @@ test("Restore drawings across reloads, file imports and plain canvases", async (
     if (plain) {
       await expect(tools(fresh)).toHaveCount(0)
       await expect(handles(fresh)).toHaveCount(0)
-      await expect(panel(fresh)).toBeHidden()
+      await expect(batch(fresh)).toBeHidden()
     } else {
       await expect(handle(fresh)).toBeVisible()
-      await expect(handle(fresh, 1)).toHaveAccessibleName("时效性 50")
+      await expect(handle(fresh, 1)).toHaveAccessibleName("维度2 50")
       await dragVertex(fresh, 1, 35)
       await checkVertex(fresh, 1, 35)
       expect(polygons(await scene(fresh)).map(el => el.meta!.config!.dims[1].value)).toEqual([80, 35])
@@ -503,19 +1023,25 @@ function allRecords(page: Page) {
   return page.evaluate(() => (window as TestWindow).__draw!.getSceneElementsIncludingDeleted())
 }
 
+// Replacing the temporary text with the native group advances version stamps.
+// Compare the full original IDs, z-order, geometry, style and metadata on cancel.
+async function restoredRecords(page: Page) {
+  return (await allRecords(page)).map(({ version, versionNonce, updated, ...element }) => element)
+}
+
 test("Cancel a drag if its target changes or disappears", async ({ page }) => {
   const initial = await insert(page)
   const id = selected(initial).id
   await startVertexDrag(page, 1, 45)
-  await expect(handle(page, 1)).toHaveAccessibleName("时效性 45")
+  await expect(handle(page, 1)).toHaveAccessibleName("维度2 45")
   await remoteUpdate(page, [id], { annotate: true })
-  await expect(handle(page, 1)).toHaveAccessibleName("时效性 80")
+  await expect(handle(page, 1)).toHaveAccessibleName("维度2 80")
   await page.mouse.up()
   await checkVertex(page, 1, 80)
   expect((await allRecords(page)).find(el => el.id === id)?.customData?.thirdParty).toEqual({ note: id })
 
   await startVertexDrag(page, 1, 60)
-  await expect(handle(page, 1)).toHaveAccessibleName("时效性 60")
+  await expect(handle(page, 1)).toHaveAccessibleName("维度2 60")
   await remoteUpdate(page, initial.elements.map(el => el.id), { isDeleted: true })
   await expect(handles(page)).toHaveCount(0)
   await page.mouse.up()
@@ -539,7 +1065,7 @@ test("Preserve concurrent changes, deleted elements and stacking order", async (
   const tombstone = before.find(el => el.isDeleted)
   expect(tombstone).toBeDefined()
   await startVertexDrag(page, 1, 50)
-  await expect(handle(page, 1)).toHaveAccessibleName("时效性 50")
+  await expect(handle(page, 1)).toHaveAccessibleName("维度2 50")
   await remoteUpdate(page, [rectangle.id], { x: 380 })
   await page.mouse.up()
   await checkVertex(page, 1, 50)
@@ -574,7 +1100,7 @@ test("Protect locked, rotated, incomplete and partially edited groups", async ({
   for (const patch of [{ locked: true }, { angle: Math.PI / 6 }]) {
     await remoteUpdate(page, [id], patch)
     await expect(handles(page)).toHaveCount(0)
-    await expect(panel(page)).toBeHidden()
+    await expect(batch(page)).toBeHidden()
     expect((await allRecords(page)).find(el => el.id === id)).toMatchObject(patch)
     await remoteUpdate(page, [id], { locked: false, angle: 0 })
     await expect(handles(page)).toHaveCount(6)
@@ -599,17 +1125,17 @@ test("Open the sample in a compact viewport", async ({ page }) => {
   const target = view(s, { x: label.x + label.width / 2, y: label.y + label.height / 2 })
   await page.mouse.click(target.x, target.y)
   await expect(handles(page)).toHaveCount(6)
-  // The compact viewport has less room than the chart and panel combined.
-  await expect(batch(page)).toBeVisible()
-  await button(page, "关闭面板").click()
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toHaveCount(0)
+  const input = await editData(page)
+  await expect(input).toBeInViewport({ ratio: 1 })
+  await input.press("Escape")
+  await expect(input).toHaveCount(0)
   await dragVertex(page, 1, 50)
   await checkVertex(page, 1, 50)
 })
 
-test("Save the current panel edit and restore it on reload", async ({ page }) => {
+test("Save the current in-chart edit and restore it on reload", async ({ page }) => {
   const original = selected(await insert(page))
-  await expect(batch(page)).toBeVisible()
   const reloadAndSelect = async () => {
     await page.reload()
     await ready(page)
@@ -618,18 +1144,19 @@ test("Save the current panel edit and restore it on reload", async ({ page }) =>
     const p = view(restored, { x: label.x + label.width / 2, y: label.y + label.height / 2 })
     await page.mouse.click(p.x, p.y)
     await expect(handles(page)).toHaveCount(6)
-    await expect(batch(page)).toBeVisible()
+    await expect(batch(page)).toHaveCount(0)
     expect(selected(await scene(page)).id).toBe(original.id)
   }
   await dragVertex(page, 1, 50)
   await checkVertex(page, 1, 50)
-  expect((await batchLines(page))[1]).toBe("时效性 50")
+  expect((await chartRows(page))[1]).toBe("维度2 50")
   await button(page, "本地保存").click()
   await reloadAndSelect()
   await checkVertex(page, 1, 50)
 
-  await batch(page).fill((await batch(page).inputValue()).replace("时效性 50", "响应时间 37"))
-  // Do not press Enter, blur manually or close the panel before saving.
+  const input = await editData(page)
+  await input.fill((await input.inputValue()).replace("维度2 50", "响应时间 37"))
+  // Saving must finish the in-chart editor before the demo serializes the scene.
   await button(page, "本地保存").click()
   await reloadAndSelect()
   await checkVertex(page, 1, 37)
@@ -639,7 +1166,7 @@ test("Save the current panel edit and restore it on reload", async ({ page }) =>
 
   await dragVertex(page, 1, 72)
   await checkVertex(page, 1, 72)
-  expect((await batchLines(page))[1]).toBe("响应时间 72")
+  expect((await chartRows(page))[1]).toBe("响应时间 72")
   await page.keyboard.press("Control+z")
   await checkVertex(page, 1, 37)
 })
@@ -650,7 +1177,8 @@ test("Keep initial dimensions independent of viewport and zoom", async ({ page }
     const axes = members.filter(el => el.meta?.role === "axis")
     expect(axes).toHaveLength(6)
     for (const { points: [c, e] } of axes) {
-      expect(Math.hypot(e.x - c.x, e.y - c.y)).toBeCloseTo(164, 6)
+      // At fractional zoom Edge rounds the dispatched pointer coordinates.
+      expect(Math.hypot(e.x - c.x, e.y - c.y)).toBeCloseTo(164, 3)
       expect(view(s, c).x).toBeCloseTo(s.offsetLeft + s.width / 2, 1)
       expect(view(s, c).y).toBeCloseTo(s.offsetTop + s.height / 2, 1)
     }
@@ -681,7 +1209,7 @@ test.describe("Gallery", () => {
   test.use({ deviceScaleFactor: 2 })
   test("Match canvas dimensions on high-density displays", async ({ page }) => {
     await loadFile(page, await readFile("examples/metrics.excalidraw"))
-    await expect(page.locator(".xee-math-layer .xee-math")).toHaveCount(7)
+    await expect(page.locator(".xee-math-layer, .xee-scene-slice")).toHaveCount(0)
     const checkScale = async (selector: string) => {
       const layers = page.locator(selector)
       await expect.poll(() => layers.evaluateAll(nodes => nodes.length > 0 && nodes.every(node => {
@@ -690,44 +1218,48 @@ test.describe("Gallery", () => {
           Math.abs(svg.height.baseVal.value - svg.viewBox.baseVal.height) < 0.1
       }))).toBe(true)
     }
-    await checkScale(".xee-scene-slice > svg")
+
     const s = await scene(page)
+    for (const note of markdown(s)) {
+      const svg = await inspectSvg(page, note)
+      expect(svg.width / svg.height).toBeCloseTo(note.width / note.height, 2)
+    }
     const axis = s.elements.find(e => e.meta?.role === "axis" && e.meta.index === 0)!
     const p = view(s, axis.points[0])
     await page.mouse.click(p.x, p.y)
     await expect(handles(page)).toHaveCount(6)
     await startVertexDrag(page, 1, 65)
-    await checkScale(".xee-preview > div:first-child > svg")
+    await checkScale(".xee-preview svg")
     await page.mouse.up()
     await checkVertex(page, 1, 65)
   })
 })
 
-test("Render math in radar labels across edits, font changes and reopening", async ({ page }) => {
+test("Keep radar labels as literal native text across edits, font changes and reopening", async ({ page }) => {
   await insert(page)
-  const lines = await batchLines(page)
+  const lines = await chartRows(page)
   lines[0] = "$F_1$ 90"
   lines[1] = "精度 $P$ 80"
   lines[3] = "$\\frac{TP}{TP+FN}$ 85"
+  await editData(page)
   await batch(page).fill(lines.join("\n"))
-  await expect(page.locator(".xee-preview .xee-equation")).toHaveCount(3)
+  await expect(page.locator(".xee-preview")).toHaveCount(0)
   await batch(page).press("Control+Enter")
-  const labels = page.locator(".xee-math-layer .xee-math")
-  await expect(labels).toHaveCount(3)
+  const labels = page.locator(".xee-math-layer")
+  await expect(labels).toHaveCount(0)
   async function checkLayout() {
     const s = await scene(page)
     for (const i of [0, 1, 3]) {
       const label = member(s, "label", i), value = member(s, "value", i)
       expect(label.text + " " + value.text).toBe(lines[i])
       expect(value.x - label.x - label.width).toBeCloseTo(7)
-      const width = await page.locator('.xee-math-layer [data-text-id="' + label.id + '"] > div')
-        .evaluate(el => (el as HTMLElement).offsetWidth)
-      expect(Math.abs(width - label.width)).toBeLessThanOrEqual(1)
+      expect(label.type).toBe("text")
+      expect(label.width).toBeGreaterThan(0)
     }
   }
   await checkLayout()
   await startVertexDrag(page, 2, 40)
-  await expect(page.locator(".xee-preview .xee-equation")).toHaveCount(3)
+  await expect(page.locator(".xee-preview .xee-equation")).toHaveCount(0)
   await page.mouse.up()
   await checkVertex(page, 2, 40)
   const point = labelCenter(await scene(page), 0)
@@ -745,7 +1277,7 @@ test("Render math in radar labels across edits, font changes and reopening", asy
   await button(page, "本地保存").click()
   await page.reload()
   await ready(page)
-  await expect(labels).toHaveCount(3)
+  await expect(labels).toHaveCount(0)
   const saved = await scene(page)
   const axis = saved.elements.find(e => e.meta?.role === "axis" && e.meta.index === 0)!
   const p = view(saved, axis.points[0])
@@ -801,13 +1333,16 @@ test("Preserve native styles during a drag", async ({ page }) => {
   // The native region has zero height. Its positioned controls are visible.
   await expect(inspector.getByRole("button", { name: "#e03131", exact: true })).toBeVisible()
   await expect(inspector.getByRole("button", { name: "交叉线条", exact: true })).toBeVisible()
-  await expect(batch(page)).toBeVisible()
-  await expect(panel(page).getByText(/颜色|填充|配色/)).toHaveCount(0)
-  await expect(panel(page).getByLabel(/颜色|填充|配色/)).toHaveCount(0)
-  await expect(panel(page).locator('input[type="color"]')).toHaveCount(0)
-  await expect(panel(page).getByRole("combobox")).toHaveCount(1)
-  await expect(field(page, "网格层数")).toHaveValue("4")
-  await expect(field(page, "显示数值")).toBeChecked()
+  await expect(batch(page)).toHaveCount(0)
+  await tools(page).click()
+  const menu = page.locator(".xee-choices")
+  await expect(menu.getByText(/颜色|填充|配色/)).toHaveCount(0)
+  await expect(menu.getByLabel(/颜色|填充|配色/)).toHaveCount(0)
+  await expect(menu.locator('input[type="color"]')).toHaveCount(0)
+  await expect(menu.getByRole("combobox")).toHaveCount(0)
+  await expect(levels(page)).toHaveCount(0)
+  await expect(values(page)).toHaveCount(0)
+  await page.keyboard.press("Escape")
 
   // Read native element fields, not the toolbar's selected CSS classes. Excalidraw
   // writes some nominally line-only properties (including roundness) to text too.
@@ -828,7 +1363,7 @@ test("Preserve native styles during a drag", async ({ page }) => {
       await expect.poll(async () => (await readStyles()).filter(el => el.role !== "marker" && (!textOnly || el.type === "text")))
         .toMatchObject(targets.map(el => ({ id: el.id, ...fields })))
       await expect(handles(page)).toHaveCount(6)
-      await expect(panel(page)).toBeVisible()
+      await expect(batch(page)).toHaveCount(0)
     })
   }
   await clickButton("#e03131")()
@@ -880,15 +1415,14 @@ test("Keep the library and place extension tools next to the toolbar", async ({ 
   await insert(page)
   await dragVertex(page, 1, 50)
   await checkVertex(page, 1, 50)
-  await expect(batch(page)).toBeVisible()
-  expect((await batchLines(page))[1]).toBe("时效性 50")
+  await expect(batch(page)).toHaveCount(0)
+  expect((await chartRows(page))[1]).toBe("维度2 50")
   await tools(page).click()
   await expect(button(page, "雷达图")).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(button(page, "雷达图")).toBeHidden()
-  await expect(panel(page)).toBeVisible()
-  await button(page, "关闭面板").click()
-  await expect(panel(page)).toBeHidden()
+  await expect(handles(page)).toHaveCount(6)
+  await expect(batch(page)).toHaveCount(0)
 })
 
 test("Place large text outside the axes and undo font changes", async ({ page }) => {
@@ -920,10 +1454,9 @@ test("Place large text outside the axes and undo font changes", async ({ page })
 
 test("Fit long CJK labels across font and value changes", async ({ page }) => {
   await insert(page)
-  await expect(batch(page)).toBeVisible()
   const names = ["预测能力", "资源效率", "综合评价"].map(name => name.repeat(10))
   for (const [i, name] of names.entries()) {
-    const lines = await batchLines(page)
+    const lines = await chartRows(page)
     lines[i] = name + " " + lines[i].split(" ").at(-1)
     await commitLines(page, lines)
     await expect.poll(async () => member(await scene(page), "label", i)?.text).toBe(name)
@@ -936,15 +1469,15 @@ test("Fit long CJK labels across font and value changes", async ({ page }) => {
       .map(e => e.fontSize)).toEqual(Array(12).fill(size))
     await expect(handles(page)).toHaveCount(6)
   }
-  await field(page, "显示数值").uncheck()
-  await expect.poll(async () => (await scene(page)).elements.filter(e => e.meta?.role === "value")).toHaveLength(0)
-  await expect(handles(page)).toHaveCount(6)
-  await field(page, "显示数值").check()
   await expect.poll(async () => (await scene(page)).elements.filter(e => e.meta?.role === "value")).toHaveLength(6)
-  await button(page, "关闭面板").click()
   await inspector.getByRole("button", { name: "Normal", exact: true }).click()
   await expect.poll(async () => (await allRecords(page))
     .filter(e => !e.isDeleted && e.type === "text" && e.fontFamily === 6)).toHaveLength(12)
+  // Wait for native font metrics and the resulting element revisions before dragging.
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>(done => requestAnimationFrame(() => done()))
+  })
   await expect(handles(page)).toHaveCount(6)
   await dragVertex(page, 1, 45)
   await checkVertex(page, 1, 45)
@@ -955,11 +1488,11 @@ test("Fit long CJK labels across font and value changes", async ({ page }) => {
 test("Switch charts and yield to the native sidebar", async ({ page }) => {
   await page.goto("/?floating=0&e2e=1")
   await ready(page)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toBeHidden()
   await insert(page, false)
   await moveGroup(page, -215, 0)
-  await expect(batch(page)).toBeVisible()
-  await batch(page).fill((await batch(page).inputValue()).replace("时效性 80", "响应时间 44"))
+  await editData(page)
+  await batch(page).fill((await batch(page).inputValue()).replace("维度2 80", "响应时间 44"))
   await batch(page).press("Control+Enter")
   await checkVertex(page, 1, 44)
   const left = await scene(page)
@@ -972,42 +1505,40 @@ test("Switch charts and yield to the native sidebar", async ({ page }) => {
   const verifySelection = async (chart: Scene, name: string, value: number) => {
     await expect.poll(async () => selected(await scene(page))?.id).toBe(selected(chart).id)
     await expect(handle(page, 1)).toHaveAccessibleName(name + " " + value)
-    await expect(batch(page)).toBeVisible()
-    expect((await batchLines(page))[1]).toBe(name + " " + value)
+    await expect(batch(page)).toHaveCount(0)
+    expect((await chartRows(page))[1]).toBe(name + " " + value)
     await expect(button(page, "编辑数据")).toHaveCount(0)
     await checkVertex(page, 1, value)
   }
-  await verifySelection(right, "时效性", 80)
-  await button(page, "关闭面板").click()
+  await verifySelection(right, "维度2", 80)
   await page.mouse.click(leftPoint.x, leftPoint.y)
   await verifySelection(left, "响应时间", 44)
-  await button(page, "关闭面板").click()
   await page.mouse.click(rightPoint.x, rightPoint.y)
-  await verifySelection(right, "时效性", 80)
+  await verifySelection(right, "维度2", 80)
 
   const toggleSidebar = async () => {
     await tools(page).click()
     await expect(page.getByRole("tabpanel")).toBeVisible()
-    await expect(panel(page)).toBeHidden()
+    await expect(batch(page)).toHaveCount(0)
+    await expect(levels(page)).toHaveCount(0)
+    await expect(values(page)).toHaveCount(0)
     await button(page, "关闭").click()
     await expect(page.getByRole("tabpanel")).toBeHidden()
   }
   await toggleSidebar()
-  await verifySelection(right, "时效性", 80)
+  await verifySelection(right, "维度2", 80)
 
-  await button(page, "关闭面板").click()
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toHaveCount(0)
   await dragVertex(page, 1, 66)
   await checkVertex(page, 1, 66)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toBeHidden()
   await toggleSidebar()
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toBeHidden()
   await page.mouse.click(300, 760)
   await expect(handles(page)).toHaveCount(0)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toBeHidden()
   await page.mouse.click(rightPoint.x, rightPoint.y)
-  await verifySelection(right, "时效性", 66)
-  await button(page, "关闭面板").click()
+  await verifySelection(right, "维度2", 66)
   await page.mouse.click(leftPoint.x, leftPoint.y)
   await verifySelection(left, "响应时间", 44)
 })
@@ -1031,22 +1562,19 @@ test("Support IME input, validation, Tab and dragging from labels", async ({ pag
   const box = (await name.boundingBox())!
   const s = await scene(page)
   expect(box.x).toBeGreaterThan(view(s, axisPoint(s, 1, 100)).x)
-  expect(member(s, "label", 1).text).toBe("时效性")
+  expect(member(s, "label", 1).text).toBe("维度2")
   await name.press("Tab")
   await expect(value).toBeFocused()
   await value.fill("101")
   await expect(value).toHaveAttribute("aria-invalid", "true")
-  // A wide name can extend past the fixed panel. The focused inline input
-  // stays in front, and the panel can be dragged to reveal the native text.
-  const editing = (await value.boundingBox())!
+  // Even after a long name pushes the value outwards, it remains directly editable.
   expect(await value.evaluate(el => {
     const r = el.getBoundingClientRect()
     return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el
   })).toBe(true)
   await value.press("Enter")
   await checkVertex(page, 1, 80)
-  await movePanel(page, 170)
-  expect((await panel(page).boundingBox())!.x).toBeGreaterThan(editing.x + editing.width)
+  await expect(batch(page)).toHaveCount(0)
   const p = await textPoint(page, "value", 1)
   await page.mouse.click(p.x, p.y)
   await value.fill("28")
@@ -1062,14 +1590,16 @@ test("Support IME input, validation, Tab and dragging from labels", async ({ pag
   await checkVertex(page, 1, 80)
   await moveGroup(page, 40, 25)
   await expect(name).toHaveCount(0)
-  await expect(panel(page)).toBeVisible()
+  await expect(batch(page)).toHaveCount(0)
 })
 
-test("Add, focus, delete and restore a dimension", async ({ page }) => {
+test("Append a dimension in the chart and remove it at its label", async ({ page }) => {
   await insert(page)
   const remove = page.getByTestId("radar-remove-axis")
   await expect(page.getByTestId("radar-add-axis")).toHaveCount(0)
-  await panel(page).getByRole("button", { name: "添加维度" }).click()
+  await commitLines(page, [...await chartRows(page), "维度 7 50"])
+  const point = await textPoint(page, "label", 6)
+  await page.mouse.click(point.x, point.y)
   const name = page.getByLabel("原位修改名称 7", { exact: true })
   await expect(name).toBeFocused()
   await expect(handles(page)).toHaveCount(7)
@@ -1095,27 +1625,33 @@ test("Add, focus, delete and restore a dimension", async ({ page }) => {
   await checkVertex(page, 6, 50)
 })
 
-test("Show the panel on selection and preserve native context menus", async ({ page }) => {
+test("Keep radar parameters out of the menu and preserve native context menus", async ({ page }) => {
+  await tools(page).click()
+  await expect(button(page, "雷达图")).toBeVisible()
+  await expect(levels(page)).toHaveCount(0)
+  await expect(values(page)).toHaveCount(0)
+  await page.keyboard.press("Escape")
   await insert(page)
-  await expect(panel(page)).toHaveCSS("font-size", "12px")
-  await expect(panel(page).getByText(/雷达参数|圆形网格/)).toHaveCount(0)
-  await expect(batch(page)).toBeVisible()
-  await expect(panel(page).getByRole("button", { name: /批量编辑/ })).toHaveCount(0)
-  await expect(panel(page).getByText("每行一项，名称和数值用空格分隔")).toHaveCount(0)
-  await expect(field(page, "网格层数")).toBeVisible()
-  await expect(field(page, "显示数值")).toBeChecked()
-  const editor = (await batch(page).boundingBox())!
-  const card = (await panel(page).boundingBox())!
-  expect(card.y + card.height - editor.y - editor.height).toBeLessThan(16)
+  await expect(batch(page)).toHaveCount(0)
+  await expect(levels(page)).toHaveCount(0)
+  await tools(page).click()
+  await expect(button(page, "雷达图")).toBeVisible()
+  await expect(levels(page)).toHaveCount(0)
+  await expect(values(page)).toHaveCount(0)
+  await expect(page.getByText(/雷达参数|圆形网格|批量编辑/)).toHaveCount(0)
+  await expect(page.getByText("每行一项，名称和数值用空格分隔")).toHaveCount(0)
+  await page.keyboard.press("Escape")
   const p = await textPoint(page, "label", 1)
   await page.mouse.click(p.x, p.y, { button: "right" })
   await expect(page.getByText("解除编组", { exact: true })).toBeVisible()
   await expect(page.getByRole("group", { name: "雷达图操作" })).toHaveCount(0)
   await page.getByText("复制", { exact: true }).click()
   await expect.poll(async () => polygons(await scene(page)).length).toBe(2)
-  await expect(panel(page)).toBeVisible()
+  await expect(batch(page)).toHaveCount(0)
   await page.mouse.click(1260, 695)
-  await expect(panel(page)).toBeHidden()
+  await tools(page).click()
+  await expect(levels(page)).toHaveCount(0)
+  await expect(values(page)).toHaveCount(0)
 })
 
 test("Switch grid shapes and preserve polygon geometry through undo and import", async ({ page }) => {
@@ -1178,7 +1714,7 @@ test("Switch grid shapes and preserve polygon geometry through undo and import",
   const file = await exportFile(page)
   await loadFile(page, file)
   const s = await scene(page)
-  const e = s.elements.find(e => e.text === "准确率")!
+  const e = s.elements.find(e => e.text === "维度1")!
   const p = view(s, { x: e.x + e.width / 2, y: e.y + e.height / 2 })
   await page.mouse.click(p.x, p.y)
   await verify(true)
@@ -1191,8 +1727,7 @@ test("Switch grid shapes and preserve polygon geometry through undo and import",
 
 test("Drag overlapping vertices in circular charts at different zoom levels", async ({ page }) => {
   await insert(page)
-  await expect(batch(page)).toBeVisible()
-  await commitLines(page, (await batchLines(page)).slice(0, 5))
+  await commitLines(page, (await chartRows(page)).slice(0, 5))
   const inspector = page.getByRole("region", { name: "选定形状操作" })
   await inspector.getByTitle("圆润", { exact: true }).click()
   await expect(handles(page)).toHaveCount(5)
@@ -1202,17 +1737,15 @@ test("Drag overlapping vertices in circular charts at different zoom levels", as
   await page.mouse.move(right.x, right.y)
   const remove = page.getByTestId("radar-remove-axis")
   await expect(remove).toBeVisible()
-  const rect = (await remove.boundingBox())!
-  expect(rect.x + rect.width).toBeLessThan((await panel(page).boundingBox())!.x)
+  await expect(remove).toBeInViewport({ ratio: 1 })
   await dragVertex(page, 0, 0)
   await dragVertex(page, 1, 0)
   await checkVertex(page, 0, 0)
   await checkVertex(page, 1, 0)
-  await commitLines(page, ["准确率 100", ...(await batchLines(page)).slice(1)])
+  await commitLines(page, ["准确率 100", ...(await chartRows(page)).slice(1)])
   await checkVertex(page, 0, 100)
   await dragVertex(page, 1, 80)
   await checkVertex(page, 1, 80)
-  await button(page, "关闭面板").click()
   await moveGroup(page, -85, -12)
   const before = await scene(page)
   const group = before.elements.filter(e => e.group === selected(before).group)
@@ -1226,12 +1759,11 @@ test("Drag overlapping vertices in circular charts at different zoom levels", as
   await expect.poll(async () => selected(await scene(page))?.width).toBeGreaterThan(selected(before).width)
   await dragVertex(page, 1, 50)
   await checkVertex(page, 1, 50)
-  await expect(batch(page)).toBeVisible()
-  await commitLines(page, (await batchLines(page)).slice(0, 3))
+  await commitLines(page, (await chartRows(page)).slice(0, 3))
   await expect(handles(page)).toHaveCount(3)
   await dragVertex(page, 2, 44)
   await checkVertex(page, 2, 44)
-  await commitLines(page, [...await batchLines(page), ...Array.from({ length: 9 }, (_, i) => "维度 " + (i + 4) + " 50")])
+  await commitLines(page, [...await chartRows(page), ...Array.from({ length: 9 }, (_, i) => "维度 " + (i + 4) + " 50")])
   await expect(handles(page)).toHaveCount(12)
   await dragVertex(page, 11, 77)
   await checkVertex(page, 11, 77)
@@ -1244,41 +1776,52 @@ test("Drag overlapping vertices in circular charts at different zoom levels", as
 
 test("Validate and commit multiline data in one transaction", async ({ page }) => {
   const original = await insert(page)
-  await expect(batch(page)).toBeVisible()
-  const input = batch(page)
-  await expect(input).not.toBeFocused()
+  const group = selected(original).group
+  const before = await restoredRecords(page)
+  const input = await editData(page)
   const initialText = await input.inputValue()
   await expect(input).toHaveAttribute("placeholder", "A 90\nB 80\nC 70")
   await expect(input).not.toHaveAttribute("title")
   await input.clear()
-  await expect(panel(page).locator("textarea:placeholder-shown")).toHaveCount(1)
+  await expect(page.locator("textarea:placeholder-shown")).toHaveCount(1)
   await expect(input).toHaveAttribute("aria-invalid", "false")
-  await expect(panel(page).getByRole("alert")).toHaveCount(0)
-  expect(selected(await scene(page))).toEqual(selected(original))
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  await input.press("Control+Enter")
+  await expect(input).toBeFocused()
+  await checkRadarDraft(page, "", group)
   const text = "F1 分数\t100\n\n时效性\t0\n覆盖度\t77\n预测能力\t63"
   await input.fill(text)
-  await expect(panel(page).locator("textarea:placeholder-shown")).toHaveCount(0)
+  await expect(page.locator("textarea:placeholder-shown")).toHaveCount(0)
   await input.press("Control+End")
   await input.press("Enter")
   await expect(input).toHaveValue(text + "\n")
-  await expect(handles(page)).toHaveCount(4)
-  await expect(handle(page, 0)).toHaveAccessibleName("F1 分数 100")
-  expect(selected(await scene(page))).toEqual(selected(original))
+  await expect(handles(page)).toHaveCount(0)
+  await expect(page.locator(".xee-preview")).toHaveCount(0)
+  await checkRadarDraft(page, text + "\n", group)
   await input.press("Escape")
-  await expect(input).toHaveValue(initialText)
+  await expect(input).toHaveCount(0)
   await expect(handles(page)).toHaveCount(6)
+  expect(await restoredRecords(page)).toEqual(before)
+  await editData(page)
+  await input.press("Control+Enter")
+  await expect(input).toHaveCount(0)
+  await expect(handles(page)).toHaveCount(6)
+  expect(await restoredRecords(page)).toEqual(before)
+  await editData(page)
+  await expect(input).toHaveValue(initialText)
   await input.fill(text.replace("77", "101"))
   await input.press("Control+Enter")
   await expect(input).toBeFocused()
   await expect(input).toHaveAttribute("aria-invalid", "true")
-  await expect(panel(page).getByRole("alert")).toContainText("第 4 行")
-  expect(selected(await scene(page))).toEqual(selected(original))
+  await expect(page.getByRole("alert")).toContainText("第 4 行")
+  await checkRadarDraft(page, text.replace("77", "101"), group)
   await input.fill(text)
   await input.press("Control+Enter")
-  await expect(input).toHaveValue("F1 分数 100\n时效性 0\n覆盖度 77\n预测能力 63")
+  await expect(input).toHaveCount(0)
+  expect(await chartRows(page)).toEqual(["F1 分数 100", "时效性 0", "覆盖度 77", "预测能力 63"])
   await checkVertex(page, 2, 77)
   await page.keyboard.press("Control+z")
-  await expect(input).toHaveValue(initialText)
+  await expect.poll(() => chartRows(page)).toEqual(initialText.split("\n"))
   expect(selected(await scene(page))).toEqual(selected(original))
   await page.keyboard.press("Control+Shift+z")
   await expect(handles(page)).toHaveCount(4)
@@ -1286,7 +1829,61 @@ test("Validate and commit multiline data in one transaction", async ({ page }) =
   await checkVertex(page, 3, 63)
 })
 
-test("Undo and redo changes to grid shape, levels and axes", async ({ page }) => {
+test("Preserve a legacy chart's two grid rings and hidden values through data edits and reopening", async ({ page }) => {
+  // Keep the 50% and 100% rings in a real Draw file. When numbers are hidden,
+  // labels are aligned to their own axis rather than to a label/value pair.
+  type Part = { x: number; width: number; textAlign?: string; customData: { excalidrawExtensions: Metadata } }
+  const fixture = JSON.parse(await readFile("examples/radar.excalidraw", "utf8")) as { elements: Part[] }
+  const meta = (p: Part) => p.customData.excalidrawExtensions
+  const numbers = fixture.elements.filter(p => meta(p).role === "value")
+  fixture.elements = fixture.elements.filter(p => {
+    const tag = meta(p)
+    if (tag.role === "value") return false
+    if (tag.role === "ring") {
+      if (tag.index % 2 === 0) return false
+      tag.index = (tag.index - 1) / 2
+    }
+    if (tag.role === "label") {
+      const value = numbers.find(n => meta(n).index === tag.index)!
+      const extra = value.x + value.width - p.x - p.width
+      if (tag.index % 3 === 0) { p.x += extra / 2; p.textAlign = "center" }
+      else if (tag.index < 3) p.textAlign = "left"
+      else p.x += extra
+    }
+    if (tag.role === "polygon") Object.assign(tag.config!, { levels: 2, showValues: false })
+    return true
+  })
+  const select = async (bytes: Buffer) => {
+    await loadFile(page, bytes)
+    const s = await scene(page)
+    const axis = s.elements.find(e => e.meta?.role === "axis")!
+    const p = view(s, axis.points[0])
+    await page.mouse.click(p.x, p.y)
+    await expect(handle(page)).toBeVisible()
+  }
+  const verify = async (n: number, name: string) => {
+    await expect(handles(page)).toHaveCount(n)
+    await expect(handle(page, 1)).toHaveAccessibleName(name)
+    const s = await scene(page)
+    expect(selected(s).meta!.config).toMatchObject({ levels: 2, showValues: false })
+    expect(s.elements.filter(e => e.meta?.role === "ring")).toHaveLength(2)
+    expect(s.elements.filter(e => e.meta?.role === "value")).toHaveLength(0)
+  }
+  await select(Buffer.from(JSON.stringify(fixture)))
+  await verify(6, "时效性 80")
+  await commitLines(page, ["甲 100", "响应时长 33", "丙 0"])
+  await verify(3, "响应时长 33")
+  await page.keyboard.press("Control+z")
+  await verify(6, "时效性 80")
+  await page.keyboard.press("Control+Shift+z")
+  await verify(3, "响应时长 33")
+  await dragVertex(page, 1, 72)
+  await verify(3, "响应时长 72")
+  await select(await exportFile(page))
+  await verify(3, "响应时长 72")
+})
+
+test("Undo and redo changes to grid shape and axes", async ({ page }) => {
   await insert(page)
   const corners = (name: string) => page.getByRole("region", { name: "选定形状操作" })
     .getByTitle(name, { exact: true }).click()
@@ -1303,14 +1900,16 @@ test("Undo and redo changes to grid shape, levels and axes", async ({ page }) =>
   }
   await corners("圆润")
   await verify(6, 4, true)
-  await field(page, "网格层数").selectOption("6")
-  await verify(6, 6, true)
-  await expect(batch(page)).toBeVisible()
-  await commitLines(page, (await batchLines(page)).slice(0, 5))
-  await verify(5, 6, true)
+  // Open on the unfilled part of the grid. Clicking a line in 0.18.1 can
+  // add a selection-only history entry for selectedLinearElement.
+  const next = (await chartRows(page)).slice(0, 5).join("\n")
+  await editData(page, "维度文本", { x: 125, y: -35 })
+  await batch(page).fill(next)
+  await batch(page).press("Control+Enter")
+  await verify(5, 4, true)
   await corners("尖锐")
-  await verify(5, 6, false)
-  const steps = [[6, 4, false], [6, 4, true], [6, 6, true], [5, 6, true], [5, 6, false]] as const
+  await verify(5, 4, false)
+  const steps = [[6, 4, false], [6, 4, true], [5, 4, true], [5, 4, false]] as const
   for (const [n, levels, circles] of steps.slice(0, -1).reverse()) {
     await page.keyboard.press("Control+z")
     await verify(n, levels, circles)
@@ -1325,40 +1924,42 @@ test("Undo and redo changes to grid shape, levels and axes", async ({ page }) =>
   await checkVertex(page, 1, 50)
 })
 
-test("Reopen a closed panel on click but not drag", async ({ page }) => {
+test("Single click selects, double click edits inside the outline, grid and data area", async ({ page }) => {
   const initial = await insert(page)
   const center = member(initial, "axis", 0).points[0]
-  const original = await allRecords(page)
-  const close = async () => {
-    await button(page, "关闭面板").click()
-    await expect(panel(page)).toBeHidden()
+  const original = await restoredRecords(page)
+  const text = (await chartRows(page)).join("\n")
+  for (const [dx, dy] of [[125, -35], [0, -82], [30, 23], [0, 0]]) {
+    const p = view(initial, { x: center.x + dx, y: center.y + dy })
+    await page.mouse.click(320, 750)
+    await expect(handles(page)).toHaveCount(0)
+    await page.mouse.click(p.x, p.y)
     await expect(handles(page)).toHaveCount(6)
+    await expect(batch(page)).toHaveCount(0)
+    await page.mouse.dblclick(p.x, p.y)
+    await expect(batch(page)).toBeFocused()
+    await expect(batch(page)).toHaveValue(text)
+    await expect(handles(page)).toHaveCount(0)
+    await checkRadarDraft(page, text, selected(initial).group)
+    await batch(page).press("Escape")
+    await expect(handles(page)).toHaveCount(6)
+    expect(await restoredRecords(page)).toEqual(original)
   }
-  for (const target of [center, { x: center.x + 125, y: center.y - 35 }]) {
-    await close()
-    const point = view(initial, target)
-    await page.mouse.click(point.x, point.y)
-    await expect(panel(page)).toBeVisible()
-  }
-  await close()
   await handle(page, 1).click()
-  await expect(panel(page)).toBeVisible()
-  await close()
+  await expect(batch(page)).toHaveCount(0)
   const label = labelCenter(initial, 0)
   await page.mouse.click(label.x, label.y)
   await expect(page.getByLabel("原位修改名称 1", { exact: true })).toBeFocused()
-  await expect(panel(page)).toBeVisible()
+  await expect(batch(page)).toHaveCount(0)
   await page.keyboard.press("Escape")
-  expect(await allRecords(page)).toEqual(original)
-  await close()
+  expect(await restoredRecords(page)).toEqual(original)
   await moveGroup(page, -65, 20)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toHaveCount(0)
   await dragVertex(page, 1, 66)
   await checkVertex(page, 1, 66)
-  await expect(panel(page)).toBeHidden()
-  await handle(page, 1).click()
-  await expect(panel(page)).toBeVisible()
-  expect((await batchLines(page))[1]).toBe("时效性 66")
+  await expect(batch(page)).toHaveCount(0)
+  const input = await editData(page)
+  await expect(input).toHaveValue(/维度2 66/)
 })
 
 test("Select inside the frame without capturing outer margins", async ({ page }) => {
@@ -1371,12 +1972,12 @@ test("Select inside the frame without capturing outer margins", async ({ page })
   await expect(handles(page)).toHaveCount(0)
   await page.mouse.click(point.x, point.y)
   await expect(handles(page)).toHaveCount(6)
-  await expect(batch(page)).toBeVisible()
+  await expect(batch(page)).toHaveCount(0)
   await page.mouse.click(point.x, point.y)
   await expect(handles(page)).toHaveCount(6)
   expect((await scene(page)).elements.every(e => e.selected)).toBe(true)
   expect(await allRecords(page)).toEqual(original)
-  await commitLines(page, (await batchLines(page)).slice(0, 3))
+  await commitLines(page, (await chartRows(page)).slice(0, 3))
   const gap = at(initial, -49, 132)
   await page.mouse.click(gap.x, gap.y)
   await expect(handles(page)).toHaveCount(0)
@@ -1410,8 +2011,7 @@ test("Select inside the frame without capturing outer margins", async ({ page })
 
 test("Double-click to edit text without entering a group", async ({ page }) => {
   await insert(page)
-  await commitLines(page, (await batchLines(page)).slice(0, 4))
-  await field(page, "显示数值").uncheck()
+  await commitLines(page, (await chartRows(page)).slice(0, 4))
   await page.getByTitle("圆润", { exact: true }).click()
   const groupState = () => page.evaluate(() => {
     const state = (window as TestWindow).__draw!.getAppState()
@@ -1423,7 +2023,7 @@ test("Double-click to edit text without entering a group", async ({ page }) => {
     if (!selectedFirst) await page.mouse.click(360, 680)
     await page.mouse.dblclick(p.x, p.y)
     await expect(input).toBeFocused()
-    expect(await groupState()).toEqual([17, false, false]) // four rings, polygon, four axes, markers and labels
+    expect(await groupState()).toEqual([21, false, false]) // four rings, polygon, four axes, markers, labels and values
     await input.press("Escape")
   }
   await page.mouse.click(360, 680)
@@ -1437,10 +2037,12 @@ test("Double-click to edit text without entering a group", async ({ page }) => {
     const q = view(chart, { x: center.x + dx, y: center.y - 30 })
     await page.mouse.click(360, 680)
     await page.mouse.dblclick(q.x, q.y)
-    await expect(handles(page)).toHaveCount(4)
-    expect(await groupState()).toEqual([17, false, false])
+    await expect(batch(page)).toBeFocused()
+    await expect(handles(page)).toHaveCount(0)
+    expect(await groupState()).toEqual([0, false, true])
+    await checkRadarDraft(page, radarRows(chart).join("\n"), selected(chart).group)
+    await batch(page).press("Escape")
   }
-  await field(page, "显示数值").check()
   const number = await textPoint(page, "value", 1)
   await page.mouse.click(360, 680)
   await page.mouse.dblclick(number.x, number.y)
@@ -1488,202 +2090,270 @@ test("Respect selection boxes, view mode, native tools and other shapes", async 
   await expect(handles(page)).toHaveCount(0)
 })
 
-test("Pin the panel during edits and follow chart movement", async ({ page }) => {
+test("Keep the data editor on the chart after moving, zooming and reselecting", async ({ page }) => {
   const original = await insert(page)
-  const pos = async () => {
-    const rect = (await panel(page).boundingBox())!
-    return { x: rect.x, y: rect.y }
+  async function checkPosition() {
+    const s = await scene(page)
+    const center = view(s, member(s, "axis", 0).points[0])
+    const input = await editData(page)
+    const rect = (await input.boundingBox())!
+    expect(Math.abs(rect.x + rect.width / 2 - center.x)).toBeLessThan(4)
+    expect(Math.abs(rect.y + rect.height / 2 - center.y)).toBeLessThan(4)
+    await expect(input).toBeInViewport({ ratio: 1 })
+    await input.press("Escape")
+    return rect
   }
-  const start = await pos()
-  const right = Math.max(...original.elements.filter(e => e.type === "text").map(e => e.x + e.width))
-  const gap = start.x - view(original, { x: right, y: 0 }).x
-  expect(gap).toBeGreaterThan(20)
-  expect(gap).toBeLessThan(26)
-  const lines = await batchLines(page)
-  await commitLines(page, lines.map(line => line.replace("时效性", "平均响应时间")))
-  expect(await pos()).toEqual(start)
+  const start = await checkPosition()
+  const lines = await chartRows(page)
+  await commitLines(page, lines.map(line => line.replace("维度2", "平均响应时间")))
+  await checkPosition()
   await commitLines(page, lines)
-  const grip = button(page, "移动面板")
-  await grip.hover()
-  await expect(grip.locator("svg")).toHaveCount(0)
-  await expect(grip).toHaveCSS("cursor", "grab")
-  const gripBox = (await grip.boundingBox())!
-  const from = { x: gripBox.x + 30, y: gripBox.y + 16 }
-  const to = { x: from.x - 95, y: from.y + 120 }
-  const before = await allRecords(page)
-  await drag(page, from, to)
-  const manual = { x: start.x - 95, y: start.y + 120 }
-  expect(await pos()).toEqual(manual)
-  await page.mouse.move(to.x, to.y)
-  await page.mouse.down()
-  await page.mouse.move(from.x, from.y, { steps: 6 })
-  await page.keyboard.press("Escape")
-  await page.mouse.up()
-  expect(await pos()).toEqual(manual)
-  expect(await allRecords(page)).toEqual(before)
-  await button(page, "添加维度").click()
-  await page.getByLabel("原位修改名称 7").press("Escape")
-  expect(await pos()).toEqual(manual)
-  await commitLines(page, lines)
-  expect(await pos()).toEqual(manual)
   await dragVertex(page, 1, 50)
-  expect(await pos()).toEqual(manual)
-  const samePanel = await panel(page).elementHandle()
   const label = labelCenter(await scene(page), 0)
   await page.mouse.move(label.x, label.y)
   await page.mouse.down()
   for (let step = 1; step <= 6; step++) {
     await page.mouse.move(label.x - 16 * step, label.y + 2 * step)
-    await expect.poll(pos).toEqual({ x: start.x - 16 * step, y: start.y + 2 * step })
-    expect(await samePanel!.evaluate(node => node.isConnected)).toBe(true)
+    await expect(batch(page)).toHaveCount(0)
   }
   await page.mouse.up()
-  expect(await pos()).toEqual({ x: start.x - 96, y: start.y + 12 })
-  expect(await samePanel!.evaluate(node => node.isConnected)).toBe(true)
-  await commitLines(page, lines)
-  expect(await pos()).toEqual({ x: start.x - 96, y: start.y + 12 })
-  const moved = await scene(page)
-  expect(selected(moved).id).toBe(selected(original).id)
-  const point = labelCenter(moved, 0)
-  await movePanel(page, 45, -65)
+  const moved = await checkPosition()
+  expect(moved.x - start.x).toBeCloseTo(-96, 0)
+  expect(moved.y - start.y).toBeCloseTo(12, 0)
+  const point = labelCenter(await scene(page), 0)
   await page.mouse.click(360, 680)
-  await expect(panel(page)).toBeHidden()
+  await expect(batch(page)).toHaveCount(0)
   await page.mouse.click(point.x, point.y)
-  await expect(panel(page)).toBeVisible()
-  const reset = await pos()
-  expect(reset.x).toBeCloseTo(start.x - 96, 0)
-  expect(reset.y).toBeCloseTo(start.y + 12, 0)
-  await grip.press("ArrowDown")
-  expect(await pos()).toEqual({ ...reset, y: reset.y + 4 })
+  await expect(handles(page)).toHaveCount(6)
+  await page.mouse.move(720, 450)
+  await page.keyboard.down("Control")
+  await page.mouse.wheel(0, -100)
+  await page.keyboard.up("Control")
+  await expect.poll(async () => (await scene(page)).zoom).toBeGreaterThan(original.zoom)
+  await checkPosition()
+  expect(selected(await scene(page)).id).toBe(selected(original).id)
 })
 
-test("Handle Escape during editing and dragging", async ({ page }) => {
-  await insert(page)
-  const bothVisible = async () => {
-    await expect(page.getByTitle("圆润", { exact: true })).toBeVisible()
-    await expect(panel(page)).toBeVisible()
-    await expect(handles(page)).toHaveCount(6)
-  }
-  await page.keyboard.press("Escape")
-  await bothVisible()
-  const input = batch(page)
+test("Escape cancels batch edits and vertex dragging without applying stale data", async ({ page }) => {
+  const initial = await insert(page)
+  const before = await restoredRecords(page)
+  const input = await editData(page)
   const text = await input.inputValue()
-  await input.fill(text.replace("时效性 80", "时效性 35"))
+  await input.fill(text.replace("维度2 80", "维度2 35"))
   await input.press("Escape")
-  await expect(input).toHaveValue(text)
-  await bothVisible()
+  await expect(input).toHaveCount(0)
+  await expect(handles(page)).toHaveCount(6)
+  expect(await restoredRecords(page)).toEqual(before)
+  await checkVertex(page, 1, 80)
   await dragVertex(page, 1, 60, "Escape")
   await checkVertex(page, 1, 80)
-  await bothVisible()
-  await page.keyboard.press("Escape")
-  await bothVisible()
-  await button(page, "关闭面板").click()
-  await expect(panel(page)).toBeHidden()
+  await expect(await editData(page)).toHaveValue(text)
+  await input.fill(text.replace("维度2 80", "维度2 35"))
+  await checkRadarDraft(page, text.replace("维度2 80", "维度2 35"), selected(initial).group)
+  await page.mouse.click(315, 765)
+  await expect(input).toHaveCount(0)
+  // Reselecting the chart can create a native selection-only undo step.
+  const changed = await scene(page)
+  const polygon = polygons(changed)[0]
+  const expected = axisPoint(initial, 1, 35)
+  expect(polygon.meta!.config!.dims[1].value).toBe(35)
+  expect(polygon.points[1]).toEqual({ x: expect.closeTo(expected.x, 1), y: expect.closeTo(expected.y, 1) })
+  if (polygon.meta!.config!.markers) {
+    const dot = changed.elements.find(el => el.id === member(initial, "marker", 1).id)!
+    expect(dot.type).toBe("ellipse")
+    expect(dot.x + dot.width / 2).toBeCloseTo(expected.x, 1)
+    expect(dot.y + dot.height / 2).toBeCloseTo(expected.y, 1)
+  }
+  expect(changed.elements.find(el => el.id === member(initial, "value", 1).id)?.text).toBe("35")
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => polygons(await scene(page))[0]?.meta?.config?.dims[1].value).toBe(80)
+  if (!(await handles(page).count())) {
+    const point = labelCenter(initial, 0)
+    await page.mouse.click(point.x, point.y)
+  }
+  await expect(handles(page)).toHaveCount(6)
+  await checkVertex(page, 1, 80)
+  await expect(page.getByTitle("圆润", { exact: true })).toBeVisible()
 })
 
-test("Keep panel dimensions stable during edits and errors", async ({ page }) => {
-  await insert(page)
-  const text = batch(page)
-  const boxes = async () => [await panel(page).boundingBox(), await text.boundingBox()]
-  const initial = await boxes()
-  const six = await batchLines(page)
-  await expect(text).toHaveAttribute("rows", "12")
+test("A chart edit keeps unrelated changes and abandons a stale draft", async ({ page }) => {
+  const rectangle = await drawRectangle(page)
+  const original = await insert(page)
+  const id = selected(original).id
+  const text = await editData(page)
+  const source = await text.inputValue()
+  await text.fill(source.replace("维度2 80", "维度2 68"))
+  await checkRadarDraft(page, source.replace("维度2 80", "维度2 68"), selected(original).group)
+  await remoteUpdate(page, [rectangle.id], { x: 375 })
+  await expect(text).toBeFocused()
+  await text.press("Control+Enter")
+  await checkVertex(page, 1, 68)
+  expect((await scene(page)).elements.find(e => e.id === rectangle.id)?.x).toBe(375)
+  await editData(page)
+  await text.fill(source.replace("维度2 80", "维度2 39"))
+  await checkRadarDraft(page, source.replace("维度2 80", "维度2 39"), selected(original).group)
+  await remoteUpdate(page, [id], { annotate: true })
+  await expect(text).toHaveCount(0)
+  await checkVertex(page, 1, 68)
+  expect((await allRecords(page)).find(e => e.id === id)?.customData?.thirdParty).toEqual({ note: id })
+  await editData(page)
+  await text.fill(source)
+  await remoteUpdate(page, original.elements.filter(e => e.group === selected(original).group).map(e => e.id), { isDeleted: true })
+  await expect(text).toHaveCount(0)
+  await expect(handles(page)).toHaveCount(0)
+  expect((await scene(page)).elements.map(e => e.id)).toEqual([rectangle.id])
+})
+
+test("Keep a recoverable text draft if the host removes part of the hidden group", async ({ page }) => {
+  const initial = await insert(page)
+  const input = await editData(page)
+  const draft = "成本 71\n速度 82\n质量 93"
+  await input.fill(draft)
+  const removed = member(initial, "axis", 1).id
+  await page.evaluate(id => {
+    const api = (window as TestWindow).__draw!
+    api.updateScene({
+      elements: api.getSceneElementsIncludingDeleted().filter(e => e.id !== id),
+      captureUpdate: "NEVER",
+    })
+  }, removed)
+  await expect(input).toHaveCount(0)
+  const saved = await scene(page)
+  expect(saved.elements).toMatchObject([{ type: "text", text: draft, meta: { role: "source" } }])
+  expect((await allRecords(page)).some(e => e.id === removed)).toBe(false)
+  const pos = view(saved, saved.elements[0])
+  await page.mouse.dblclick(pos.x + 10, pos.y + 10)
+  await expect(input).toHaveValue(draft)
+  await input.press("Control+Enter")
+  await expect(handles(page)).toHaveCount(3)
+  expect(await chartRows(page)).toEqual(draft.split("\n"))
+  expect((await allRecords(page)).some(e => e.id === removed)).toBe(false)
+})
+
+test("Store valid and invalid rows in one native text draft until the chart is committed", async ({ page }) => {
+  const original = await insert(page)
+  const group = selected(original).group
+  const six = radarRows(original)
+  const firstLabel = member(original, "label", 0)
+  const text = await editData(page)
   await expect(text).toHaveCSS("resize", "none")
-  await commitLines(page, six.slice(0, 3))
-  expect(await boxes()).toEqual(initial)
-  await text.fill("甲 5\n乙 101\n丙 6")
-  await expect(panel(page).getByRole("alert")).toContainText("第 2 行")
-  expect(await boxes()).toEqual(initial)
-  await text.clear()
-  expect(await boxes()).toEqual(initial)
   const full = [...six, ...Array.from({ length: 6 }, (_, i) => "测试维度 " + i + " 50")]
-  await commitLines(page, full)
-  expect(await boxes()).toEqual(initial)
-  expect(await text.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true)
-  await expect(button(page, "添加维度")).toBeDisabled()
-  await field(page, "显示数值").uncheck()
-  await field(page, "网格层数").selectOption("8")
+  for (const lines of [six.slice(0, 3), [], full]) {
+    await text.fill(lines.join("\n"))
+    await expect(text).toBeFocused()
+    await expect(handles(page)).toHaveCount(0)
+    await checkRadarDraft(page, lines.join("\n"), group)
+    const { elements } = await scene(page)
+    expect(elements).toHaveLength(1)
+    expect(elements[0]).toMatchObject({ id: firstLabel.id, type: "text", selected: false })
+  }
+  await text.fill([...full, "额外维度 50"].join("\n"))
+  await text.press("Control+Enter")
+  await expect(text).toBeFocused()
+  await expect(page.getByRole("alert")).toContainText("第 13 行")
+  await checkRadarDraft(page, [...full, "额外维度 50"].join("\n"), group)
+  await text.fill(full.join("\n"))
+  await text.press("Control+Enter")
+  await expect(handles(page)).toHaveCount(12)
+  expect(await chartRows(page)).toEqual(full)
   await commitLines(page, ["测试中文长名称 100", ...six])
-  expect(await boxes()).toEqual(initial)
+  expect(selected(await scene(page)).meta!.config).toMatchObject({ levels: 4, showValues: true })
 })
 
-test("Anchor validation messages to their row and avoid clipping", async ({ page }) => {
+test("Export a live radar draft and resume it on a fresh page with one-step undo", async ({ page, browser, baseURL }) => {
+  const chart = await insert(page)
+  const id = member(chart, "label", 0).id
+  const draft = "成本 50\n时效 82\n覆盖度"
+  const input = await editData(page)
+  await input.fill(draft)
+  await checkRadarDraft(page, draft, selected(chart).group)
+  const data = await exportFile(page, "snapshot")
+  await expect(input).toBeFocused()
+  const file = JSON.parse(data.toString())
+  expect(file.elements).toHaveLength(1)
+  expect(file.elements[0]).toMatchObject({
+    type: "text", id, originalText: draft, groupIds: [],
+    customData: { excalidrawExtensions: {
+      kind: "radar", schemaVersion: 1, role: "source", radii: { x: 164, y: 164 },
+    } },
+  })
+  const fresh = await browser.newPage({ baseURL, locale: "zh-CN", viewport: { width: 1440, height: 900 } })
+  await fresh.route("**/*", route =>
+    new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort())
+  try {
+    await open(fresh)
+    await loadFile(fresh, data)
+    const restored = await scene(fresh)
+    expect(restored.elements).toHaveLength(1)
+    expect(restored.elements[0]).toMatchObject({ id, text: draft, type: "text", meta: { role: "source" } })
+    await expect(batch(fresh)).toHaveCount(0)
+    const corner = view(restored, restored.elements[0])
+    await fresh.mouse.dblclick(corner.x + 12, corner.y + 10)
+    await expect(batch(fresh)).toBeFocused()
+    await expect(batch(fresh)).toHaveValue(draft)
+    await checkRadarDraft(fresh, draft, selected(chart).group)
+    const complete = draft + " 91"
+    await batch(fresh).fill(complete)
+    await batch(fresh).press("Control+Enter")
+    await expect(handles(fresh)).toHaveCount(3)
+    expect(await chartRows(fresh)).toEqual(complete.split("\n"))
+    expect(member(await scene(fresh), "label", 0).id).toBe(id)
+    await fresh.keyboard.press("Control+z")
+    await expect.poll(async () => (await scene(fresh)).elements).toMatchObject([
+      { id, text: draft, type: "text", meta: { role: "source" } },
+    ])
+    await expect(batch(fresh)).toHaveCount(0)
+    await fresh.keyboard.press("Control+Shift+z")
+    await expect(handles(fresh)).toHaveCount(3)
+    expect(await chartRows(fresh)).toEqual(complete.split("\n"))
+  } finally {
+    await fresh.close()
+  }
+})
+
+test("Keep in-chart validation readable and clear it after correction", async ({ page }) => {
   await insert(page)
-  const text = batch(page)
-  const tip = panel(page).getByRole("alert")
-  const lines = await batchLines(page)
-  const panelRect = (await panel(page).boundingBox())!
+  const lines = await chartRows(page)
+  const text = await editData(page)
+  const tip = page.getByRole("alert")
   await text.fill("甲 20\n\n乙 123\n丙 70")
   await expect(tip).toContainText("第 3 行")
-  await expect(tip).toHaveCSS("pointer-events", "none")
+  await expect(tip).toBeInViewport({ ratio: 1 })
   expect(await tip.getAttribute("id")).toEqual(await text.getAttribute("aria-describedby"))
-  const a = (await tip.boundingBox())!
-  const fieldRect = (await text.boundingBox())!
-  expect(a.x).toBeGreaterThan(panelRect.x + panelRect.width)
-  expect(Math.abs(a.y + a.height / 2 - fieldRect.y - 8 - 2.5 * 21)).toBeLessThan(2)
   await text.fill([...lines, ...lines, "超限 50"].join("\n"))
   await expect(tip).toContainText("第 13 行")
   await text.press("Control+End")
-  const end = fieldRect.y + fieldRect.height
-  await expect.poll(async () => {
-    const b = (await tip.boundingBox())!
-    return b.y + b.height / 2
-  }).toBeGreaterThan(end - 30)
-  expect(await panel(page).boundingBox()).toEqual(panelRect)
-  const grip = (await button(page, "移动面板").boundingBox())!
-  const start = { x: grip.x + 10, y: grip.y + 10 }
-  await drag(page, start, { x: 310, y: start.y })
-  const moved = (await panel(page).boundingBox())!
-  const flipped = (await tip.boundingBox())!
-  expect(flipped.x + flipped.width).toBeLessThan(moved.x)
+  await expect(tip).toBeInViewport({ ratio: 1 })
   await text.fill(lines.join("\n"))
   await expect(tip).toHaveCount(0)
-  expect(await panel(page).boundingBox()).toEqual(moved)
-  await page.setViewportSize({ width: 380, height: 390 })
-  await expect.poll(async () => (await scene(page)).width).toBe(380)
+  await text.press("Escape")
+  await page.setViewportSize({ width: 580, height: 460 })
+  await expect.poll(async () => (await scene(page)).width).toBe(580)
+  await page.evaluate(() => (window as TestWindow).__draw!.scrollToContent(undefined, { fitToContent: true, animate: false }))
+  await editData(page)
   await text.fill("甲 20\n乙 123\n丙 70")
   await expect(tip).toBeInViewport({ ratio: 1 })
-  await expect(tip).toHaveAttribute("data-side", "above")
-  await expect(button(page, "关闭面板")).toBeInViewport({ ratio: 1 })
+  await expect(text).toBeInViewport({ ratio: 1 })
+  await text.press("Escape")
+  await expect(tip).toHaveCount(0)
+  expect(await chartRows(page)).toEqual(lines)
 })
 
-test("Drag panel margins without interfering with fields", async ({ page }) => {
+test("Dragging in the chart editor selects text without moving the group", async ({ page }) => {
   await insert(page)
-  const card = panel(page)
-  const text = batch(page)
-  const first = (await card.boundingBox())!
-  const before = await allRecords(page)
-  const moveFrom = async (x: number, y: number, dx: number, dy: number) => {
-    const b = (await card.boundingBox())!
-    const from = { x: b.x + x, y: b.y + y }
-    await drag(page, from, { x: from.x + dx, y: from.y + dy })
-    expect(await card.boundingBox()).toEqual({ ...b, x: b.x + dx, y: b.y + dy })
-    await expect(field(page, "显示数值")).toBeChecked()
-  }
-  await moveFrom(118, 60, 90, -60)
-  await moveFrom(184, 102, -60, 25)
-  await moveFrom(6, 173, -90, 12)
-  await moveFrom(first.width - 6, 190, 60, 30)
-  await moveFrom(115, first.height - 6, 0, -7)
-  expect(await card.boundingBox()).toEqual(first)
-  expect(await allRecords(page)).toEqual(before)
+  const before = await restoredRecords(page)
+  const text = await editData(page)
   const area = (await text.boundingBox())!
-  const from = { x: area.x + 11, y: area.y + 16 }
+  const from = { x: area.x + 14, y: area.y + 17 }
   await drag(page, from, { x: from.x + 63, y: from.y + 22 })
   expect(await text.evaluate(el => {
     const input = el as HTMLTextAreaElement
     return input.selectionEnd > input.selectionStart
   })).toBe(true)
   await text.press("Escape")
-  await card.getByText("显示数值", { exact: true }).click()
-  await expect(field(page, "显示数值")).not.toBeChecked()
-  await field(page, "显示数值").check()
-  await field(page, "网格层数").selectOption("5")
-  await button(page, "添加维度").click()
-  await page.getByLabel("原位修改名称 7").press("Escape")
-  expect(await card.boundingBox()).toEqual(first)
-  await button(page, "关闭面板").click()
-  await expect(card).toBeHidden()
+  expect(await restoredRecords(page)).toEqual(before)
+  await expect(handles(page)).toHaveCount(6)
+  await checkVertex(page, 1, 80)
 })
 
 test("Align the extension tool across themes and viewport sizes", async ({ page }) => {
@@ -1730,7 +2400,8 @@ test("Align the extension tool across themes and viewport sizes", async ({ page 
     expect([custom.y, custom.width, custom.height]).toEqual([trigger.y, trigger.width, trigger.height])
     expect(custom.x - trigger.x - trigger.width).toBe(16)
     expect(await metrics(/^雷达图$/)).toEqual(native)
-    const item = (await button(page, "雷达图").boundingBox())!
+    expect(await metrics(/^Markdown$/)).toEqual(native)
+    const item = (await button(page, "Markdown").boundingBox())!
     expect(item.y - custom.y).toBe(original.y - trigger.y)
     expect(item.x + item.width - custom.x).toBeCloseTo(original.x + original.width - trigger.x, 0)
     await page.keyboard.press("Escape")
@@ -1757,13 +2428,17 @@ test("Prevent browser zoom over controls while preserving canvas zoom", async ({
       return e && [e.ctrlKey, e.defaultPrevented]
     }, i)).toEqual([ctrl, ctrl])
   }
-  const text = batch(page)
-  for (const target of [page.getByTitle("圆润", { exact: true }), button(page, "移动面板"),
-    field(page, "网格层数"), text, handle(page, 2)]) {
+  for (const target of [page.getByTitle("圆润", { exact: true }), handle(page, 2)]) {
     await target.hover()
     await wheel()
     expect((await scene(page)).zoom).toBe(start.zoom)
   }
+  await tools(page).click()
+  await button(page, "雷达图").hover()
+  await wheel()
+  expect((await scene(page)).zoom).toBe(start.zoom)
+  await page.keyboard.press("Escape")
+  const text = await editData(page)
   await text.fill("测试 60\n".repeat(24))
   await text.press("Control+Home")
   await text.hover()
@@ -1783,8 +2458,7 @@ test("Prevent browser zoom over controls while preserving canvas zoom", async ({
 })
 
 const mixed = "面积是 $\\pi r^2$，直径是 $2r$"
-const math = (page: Page) => page.locator(".xee-math")
-const handwritten = (page: Page) => math(page).locator("svg[data-xee-formel]")
+const integral = "$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$"
 async function nativeSource(page: Page) {
   return page.evaluate(() => {
     const active = (window as TestWindow).__draw!.getAppState().editingTextElement
@@ -1810,35 +2484,159 @@ async function typeText(page: Page, text: string, x = 510, y = 385) {
   await expect.poll(() => nativeSource(page)).toBe("")
   await insertAndFinish(page, text)
 }
-async function retype(page: Page, text: string) {
-  await page.keyboard.press("Control+a")
-  await insertAndFinish(page, text)
+const completion = (page: Page) => page.getByRole("listbox", { name: "命令补全" })
+const editor = (page: Page) => page.locator("textarea.excalidraw-wysiwyg")
+const markdown = (s: Scene) => s.elements.filter(e => e.type === "image" && e.meta?.kind === "markdown")
+const sources = async (page: Page) => markdown(await scene(page)).map(e => e.meta!.source)
+type Note = Scene["elements"][number]
+async function beginCommand(page: Page, x = 405, y = 305) {
+  await tools(page).click()
+  await button(page, "Markdown").click()
+  await page.mouse.click(x, y)
+  await expect(editor(page)).toBeFocused()
+  await expect(editor(page)).toHaveValue("")
+  return editor(page)
 }
 
-const completion = (page: Page) => page.getByRole("listbox", { name: "命令补全" })
-async function beginCommand(page: Page, x = 405, y = 305) {
+async function committed(page: Page, source: string) {
+  await expect(editor(page)).toHaveCount(0)
+  await expect.poll(() => sources(page)).toContain(source)
+  const note = markdown(await scene(page)).find(n => n.meta!.source === source)!
+  expect(note.meta).toMatchObject({ schemaVersion: 1, kind: "markdown", source })
+  expect(note.fileId).toBeTruthy()
+  await expect(page.locator(".xee-math-layer, .xee-scene-slice")).toHaveCount(0)
+  return note
+}
+
+async function submit(page: Page, source: string) {
+  await page.keyboard.press("Control+a")
+  await page.keyboard.insertText(source)
+  await expect(editor(page)).toHaveValue(source)
+  await page.keyboard.press("Control+Enter")
+  return committed(page, source)
+}
+
+async function createNote(page: Page, source: string, x = 510, y = 385) {
+  await beginCommand(page, x, y)
+  return submit(page, source)
+}
+
+async function center(page: Page, note: Note) {
+  return view(await scene(page), { x: note.x + note.width / 2, y: note.y + note.height / 2 })
+}
+
+async function editNote(page: Page, note: Note) {
+  const p = await center(page, note)
+  await page.mouse.dblclick(p.x, p.y)
+  await expect(editor(page)).toBeFocused()
+  await expect(editor(page)).toHaveValue(note.meta!.source!)
+}
+
+// Decode the actual file in the scene. This also works on the plain editor,
+// where no extension code (including the renderer) is loaded.
+async function inspectSvg(page: Page, note: Note) {
+  const svg = await page.evaluate(id => {
+    const file = (window as TestWindow).__draw!.getFiles()[id!]
+    const comma = file.dataURL.indexOf(",")
+    const prefix = file.dataURL.slice(0, comma)
+    const payload = file.dataURL.slice(comma + 1)
+    const source = prefix.includes(";base64")
+      ? new TextDecoder().decode(Uint8Array.from(atob(payload), c => c.charCodeAt(0)))
+      : decodeURIComponent(payload)
+    const root = new DOMParser().parseFromString(source, "image/svg+xml").documentElement
+    const shapes = Array.from(root.querySelectorAll(":scope svg path")).map(p => p.getAttribute("d"))
+    const uses = Array.from(root.querySelectorAll("use"))
+    return {
+      mime: file.mimeType, prefix, tag: root.localName, shapes,
+      width: parseFloat(root.getAttribute("width")!), height: parseFloat(root.getAttribute("height")!),
+      equations: root.querySelectorAll("svg").length, text: root.textContent,
+      missing: uses.some(use => !root.ownerDocument.getElementById(use.getAttribute("href")?.slice(1) || "")),
+      letters: Array.from(root.querySelectorAll("svg[data-xee-formel] path"))
+        .map(p => Number(p.getAttribute("transform")?.match(/translate\(([-.\d]+)/)?.[1])),
+      forbidden: root.querySelectorAll("script, image, iframe, foreignObject, a, [href]:not([href^='#']), [src], [onclick], [onload], [onerror]").length,
+      external: /(?:url\(\s*['"]?\s*https?:|@import\s)/i.test(source),
+      formel: root.querySelectorAll("svg[data-xee-formel]").length,
+      invalid: source.includes("#c92a2a"), purple: /#6741d9|rgb\(103,\s*65,\s*217\)/i.test(source),
+    }
+  }, note.fileId)
+  expect(svg.mime).toBe("image/svg+xml")
+  expect(svg.prefix).toMatch(/^data:image\/svg\+xml/)
+  expect(svg.tag).toBe("svg")
+  expect(svg.width).toBeGreaterThan(0)
+  expect(svg.height).toBeGreaterThan(0)
+  expect(svg.forbidden).toBe(0)
+  expect(svg.external).toBe(false)
+  expect(svg.missing).toBe(false)
+  return svg
+}
+
+test("Native T keeps Markdown and TeX literally, including style, size, editing and export", async ({ page }) => {
   await page.mouse.click(320, 760)
   await page.keyboard.press("t")
-  await page.mouse.click(x, y)
-  const editor = page.locator("textarea.excalidraw-wysiwyg")
-  await expect(editor).toBeFocused()
-  return editor
+  await page.mouse.move(510, 385)
+  await expect(placementLabel(page)).toBeHidden()
+  await page.mouse.click(510, 385)
+  await expect(editor(page)).toBeFocused()
+  await page.keyboard.insertText("普通文字 $\\fr")
+  await expect(editor(page)).toHaveValue("普通文字 $\\fr")
+  await expect(completion(page)).toHaveCount(0)
+  await page.keyboard.press("Control+a")
+  const text = "**原文** " + mixed + " \\emph{word}"
+  await insertAndFinish(page, text)
+  await expect(page.locator(".xee-math-layer, .xee-scene-slice, .xee-math")).toHaveCount(0)
+  expect((await scene(page)).elements).toHaveLength(1)
+  await page.mouse.click(535, 395)
+  const style = page.getByRole("region", { name: "选定形状操作" })
+  await style.getByRole("button", { name: "#e03131", exact: true }).click()
+  await style.getByTitle("大", { exact: true }).click()
+  const file = JSON.parse((await exportFile(page)).toString())
+  expect(file.elements[0]).toMatchObject({ type: "text", text, originalText: text, strokeColor: "#e03131", fontSize: 28 })
+  expect(file.elements[0].customData).toBeUndefined()
+  expect(Object.keys(file.files || {})).toEqual([])
+  await page.mouse.dblclick(535, 395)
+  await expect(editor(page)).toHaveValue(text)
+  await page.keyboard.press("Control+a")
+  await insertAndFinish(page, integral)
+  expect((await scene(page)).elements[0]).toMatchObject({ type: "text", text: integral })
+  await expect(page.locator(".xee-math-layer, .xee-scene-slice, .xee-math")).toHaveCount(0)
+})
+
+async function openStandardTools(page: Page) {
+  await tools(page).click()
+  await expect(page.locator(".xee-choices").getByRole("button")).toHaveText(["Markdown", "雷达图", "标注模式"])
 }
 
-test("Complete commands with nested arguments and undo", async ({ page }) => {
+test("Selecting native text leaves the menu unchanged and Markdown creates a separate note", async ({ page }) => {
+  await typeText(page, mixed)
+  await page.mouse.click(530, 396)
+  await expect.poll(async () => (await scene(page)).elements[0].selected).toBe(true)
+  const [original] = await allRecords(page)
+  expect(original).toMatchObject({ type: "text", text: mixed })
+  await openStandardTools(page)
+  await button(page, "Markdown").click()
+  await page.mouse.click(420, 555)
+  await expect(editor(page)).toBeFocused()
+  await expect(editor(page)).toHaveValue("")
+  const note = await submit(page, integral)
+  expect(note.id).not.toBe(original.id)
+  expect((await inspectSvg(page, note)).equations).toBe(1)
+  expect((await scene(page)).elements).toHaveLength(2)
+  expect((await allRecords(page)).find(e => e.id === original.id)).toEqual(original)
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => (await scene(page)).elements.map(e => e.text)).toEqual([mixed])
+  await page.keyboard.press("Control+Shift+z")
+  await committed(page, integral)
+  expect((await allRecords(page)).find(e => e.id === original.id)).toEqual(original)
+})
+
+test("Complete Markdown math commands with nested arguments and undo", async ({ page }) => {
   const editor = await beginCommand(page)
   const list = completion(page)
-  await page.keyboard.insertText("条件 \\")
+  await page.keyboard.insertText("条件 *成立* $\\")
   await expect(list.getByRole("option")).toHaveCount(6)
   await expect(list.locator("[role=option] > span:not(.xee-completion-preview)")).toHaveCount(0)
   await expect(page.locator(".xee-completion footer, .xee-completion kbd")).toHaveCount(0)
-  await page.keyboard.press("ArrowDown")
-  await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName("\\emph 强调")
-  await page.keyboard.press("Tab")
-  await expect(editor).toHaveValue("条件 \\emph{}")
-  await page.keyboard.insertText("成立")
-  await page.keyboard.press("Tab")
-  await page.keyboard.insertText(" $\\fr")
+  await page.keyboard.insertText("fr")
   await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName("\\frac 分数")
   await page.keyboard.press("Tab")
   await page.keyboard.insertText("\\sq")
@@ -1849,15 +2647,15 @@ test("Complete commands with nested arguments and undo", async ({ page }) => {
   await page.keyboard.insertText("2")
   await page.keyboard.press("Tab")
   await page.keyboard.insertText("$")
-  const source = "条件 \\emph{成立} $\\frac{\\sqrt{x}}{2}$"
+  const source = "条件 *成立* $\\frac{\\sqrt{x}}{2}$"
   await expect(editor).toHaveValue(source)
   await page.mouse.click(390, 720)
-  await expect(math(page).locator(".xee-equation")).toHaveCount(1)
-  expect((await scene(page)).elements[0].text).toBe(source)
+  const note = await committed(page, source)
+  expect((await inspectSvg(page, note)).equations).toBe(1)
   await page.keyboard.press("Control+z")
   await expect.poll(async () => (await scene(page)).elements.length).toBe(0)
   await page.keyboard.press("Control+Shift+z")
-  await expect.poll(async () => (await scene(page)).elements[0]?.text).toBe(source)
+  await committed(page, source)
 })
 
 test("Continue a formula after a fraction and restore native indentation", async ({ page }) => {
@@ -1883,41 +2681,29 @@ test("Continue a formula after a fraction and restore native indentation", async
   await expect(editor).toHaveValue("    " + source)
   await page.keyboard.press("Shift+Tab")
   await expect(editor).toHaveValue(source)
-  await page.keyboard.press("Control+a")
-  await page.keyboard.insertText("\\textcolor")
-  await page.keyboard.press("Tab")
-  await page.keyboard.insertText("red")
-  await page.keyboard.press("Tab")
-  await page.keyboard.insertText("\\emph")
-  await page.keyboard.press("Tab")
-  await page.keyboard.insertText("重点")
-  await page.keyboard.press("Tab")
-  await page.keyboard.insertText("内容")
-  await page.keyboard.press("Tab")
-  await page.keyboard.insertText("。")
-  await expect(editor).toHaveValue("\\textcolor{red}{\\emph{重点}内容}。")
 })
 
-test("Accept suggestions with Enter and submit the source with Ctrl+Enter", async ({ page }) => {
+test("Accept Markdown suggestions with Enter and submit the source with Ctrl+Enter", async ({ page }) => {
   const editor = await beginCommand(page)
   const list = completion(page)
-  await page.keyboard.insertText("说明 \\")
-  await page.keyboard.press("ArrowDown")
-  await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName("\\emph 强调")
+  await editor.dispatchEvent("compositionstart")
+  await page.keyboard.insertText("说明 $\\al")
+  await expect(list).toBeHidden()
+  await editor.dispatchEvent("compositionend")
+  await page.keyboard.insertText("p")
+  await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName("\\alpha 阿尔法")
   await page.keyboard.press("Enter")
   await expect(list).toBeHidden()
   await expect(editor).toBeFocused()
-  await page.keyboard.insertText("重点")
-  await page.keyboard.press("Tab")
+  await page.keyboard.insertText("$")
   await page.keyboard.press("Enter")
   await page.keyboard.insertText("\\fr")
   await expect(list).toBeVisible()
-  const source = "说明 \\emph{重点}\n\\fr"
+  const source = "说明 $\\alpha$\n\\fr"
   await expect(editor).toHaveValue(source)
   await page.keyboard.press("Control+Enter")
-  await expect(editor).toBeHidden()
+  await committed(page, source)
   await expect(list).toBeHidden()
-  expect((await scene(page)).elements[0].text).toBe(source)
 })
 
 test("Position suggestions near edges and dismiss without submitting", async ({ page }) => {
@@ -1954,241 +2740,433 @@ test("Position suggestions near edges and dismiss without submitting", async ({ 
   await expect.poll(offset).toBeGreaterThan(first + 3)
 })
 
-test("Suspend suggestions during composition and support both radar fields", async ({ page }) => {
-  await insert(page)
-  const list = completion(page)
-  const point = await textPoint(page, "label", 1)
-  await page.mouse.click(point.x, point.y)
-  const label = page.getByLabel("原位修改名称 2", { exact: true })
-  await label.dispatchEvent("compositionstart")
-  await label.fill("\\te")
-  await expect(list).toBeHidden()
-  await label.dispatchEvent("compositionend")
-  await page.keyboard.insertText("x")
-  await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName("\\textbf 加粗")
-  await label.press("Enter")
-  await expect(label).toBeFocused()
-  await page.keyboard.insertText("响应")
-  await label.press("Tab")
-  await label.press("Tab")
-  const number = page.getByLabel("原位修改数值 2", { exact: true })
-  await expect(number).toBeFocused()
-  await number.press("Escape")
-  expect((await batchLines(page))[1]).toBe("\\textbf{响应} 80")
-  const next = await textPoint(page, "label", 1)
-  await page.mouse.click(next.x, next.y)
-  await expect(label).toBeFocused()
-  await page.keyboard.insertText("\\em")
-  await list.getByRole("option", { name: "\\emph 强调" }).click()
-  await page.keyboard.insertText("响应")
-  await label.press("Control+Enter")
-  await expect(label).toBeHidden()
-  expect((await batchLines(page))[1]).toBe("\\emph{响应} 80")
-  const field = batch(page)
-  await field.focus()
-  await field.press("Control+Home")
-  await page.keyboard.insertText("\\alp")
-  await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName("\\alpha 阿尔法")
-  await field.press("Enter")
-  await expect(field).toBeFocused()
-  await field.press("Control+Enter")
-  expect((await batchLines(page))[0]).toBe("$\\alpha$准确率 90")
-  await expect(handles(page)).toHaveCount(6)
+async function checkSourceCaption(page: Page, input: ReturnType<typeof editor>, text: string) {
+  const caption = page.getByTestId("source-caption")
+  await expect(input).toBeFocused()
+  await expect(caption).toBeVisible()
+  await expect(caption).toHaveText(text)
+  await expect(caption).toHaveCSS("pointer-events", "none")
+  await expect(caption).toHaveCSS("font-family", /Excalifont.*Xiaolai/i)
+  await expect(placementLabel(page)).toHaveCount(0)
+  const fieldBox = (await input.boundingBox())!
+  const labelBox = (await caption.boundingBox())!
+  const gap = fieldBox.y - labelBox.y - labelBox.height
+  expect(Math.abs(fieldBox.x - labelBox.x)).toBeLessThanOrEqual(5)
+  expect(gap).toBeGreaterThanOrEqual(3)
+  expect(gap).toBeLessThanOrEqual(14)
+}
+
+test("Radar source caption only accompanies the multiline editor", async ({ page }) => {
+  const caption = page.getByTestId("source-caption")
+  await armChart(page)
+  await hoverRadar(page, { x: 510, y: 385 })
+  await expect(caption).toHaveCount(0)
+  await dragCenteredChart(page)
+  await expect(caption).toHaveCount(0)
+  const initial = await scene(page)
+  const label = labelCenter(initial, 0)
+  await page.mouse.click(label.x, label.y)
+  await expect(field(page, "原位修改名称 1")).toBeFocused()
+  await expect(caption).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  const c = member(initial, "axis", 0).points[0]
+  const point = view(initial, { x: c.x + 30, y: c.y + 25 })
+  const input = batch(page)
+  await page.mouse.dblclick(point.x, point.y)
+  await checkSourceCaption(page, input, "雷达图")
+  await input.fill("A 90\nB 80\nC 70")
+  await input.press("Control+Enter")
+  await expect(input).toBeHidden()
+  await expect(caption).toHaveCount(0)
+  await page.mouse.dblclick(point.x, point.y)
+  await checkSourceCaption(page, input, "雷达图")
+  await input.press("Escape")
+  await expect(caption).toHaveCount(0)
 })
 
-test("Preserve inline text styles through editing, undo and reload", async ({ page }) => {
-  const input = "\\textbf{结论} \\emph{Focus} \\textcolor{#1971c2}{\\underline{重点}} \\sout{旧} \\texttt{v2}"
-  await typeText(page, input)
-  const block = math(page)
-  await expect(block).toHaveText("结论 Focus 重点 旧 v2")
-  const part = (text: string) => block.getByText(text, { exact: true })
-  await expect(part("结论")).toHaveCSS("font-weight", "700")
-  await expect(part("Focus")).toHaveCSS("font-style", "italic")
-  await expect(part("重点")).toHaveCSS("text-decoration-line", "underline")
-  await expect(part("重点")).toHaveCSS("color", "rgb(25, 113, 194)")
-  await expect(part("旧")).toHaveCSS("text-decoration-line", "line-through")
-  await expect(part("v2")).toHaveCSS("font-family", /monospace/)
-  const width = await block.locator(":scope > div").evaluate(e => (e as HTMLElement).offsetWidth)
-  await expect.poll(async () => (await scene(page)).elements[0].width).toBe(width)
-  await page.mouse.dblclick(525, 395)
-  await expect.poll(() => nativeSource(page)).toBe(input)
-  await retype(page, "\\textit{新版} $\\emph{word}+x$")
-  await expect(block.locator(".xee-equation svg")).toHaveCount(1)
-  await page.keyboard.press("Control+z")
-  await expect(block).toHaveText("结论 Focus 重点 旧 v2")
-  await button(page, "本地保存").click()
-  await page.reload()
-  await ready(page)
-  await expect(part("重点")).toHaveCSS("color", "rgb(25, 113, 194)")
-  expect((await scene(page)).elements).toMatchObject([{ type: "text", text: input }])
-})
-
-test("Keep inline styles in radar labels through preview and commit", async ({ page }) => {
-  await insert(page)
-  const lines = await batchLines(page)
-  lines[0] = "\\textbf{精度} $P$ 90"
-  lines[1] = "\\emph{耗时} 80"
-  await batch(page).fill(lines.join("\n"))
-  await expect(page.locator(".xee-preview").getByText("精度", { exact: true })).toHaveCSS("font-weight", "700")
-  await batch(page).press("Control+Enter")
-  const layer = page.locator(".xee-math-layer")
-  await expect(layer.getByText("耗时", { exact: true })).toHaveCSS("font-style", "italic")
-  await expect(layer.locator(".xee-equation")).toHaveCount(1)
-  await dragVertex(page, 0, 65)
-  await checkVertex(page, 0, 65)
-  await expect(layer.getByText("精度", { exact: true })).toHaveCSS("font-weight", "700")
-  expect((await batchLines(page))[0]).toBe("\\textbf{精度} $P$ 65")
-})
-
-test("Edit mixed text and math as one native element", async ({ page }) => {
+test("Markdown source caption follows source editing and leaves native text alone", async ({ page }) => {
+  const caption = page.getByTestId("source-caption")
   await tools(page).click()
-  await expect(button(page, "雷达图")).toBeVisible()
-  await expect(button(page, "数学公式")).toHaveCount(0)
-  await page.mouse.click(310, 650)
-  await typeText(page, mixed)
-  await expect(handwritten(page)).toHaveCount(2)
-  await expect(math(page)).toContainText("面积是")
-  await expect(handwritten(page).first().locator("path")).toHaveCount(3)
-  const first = (await scene(page)).elements
-  expect(first).toHaveLength(1)
-  expect(first[0]).toMatchObject({ type: "text", text: mixed, x: 510, y: 385 })
-  await page.mouse.dblclick(565, 398)
-  await expect.poll(() => nativeSource(page)).toBe(mixed)
-  await expect(math(page)).toHaveCount(0)
-  await retype(page, "新公式 \\(a^2+b^2\\)")
-  await expect(handwritten(page)).toHaveCount(1)
-  await page.keyboard.press("Control+z")
-  await expect(handwritten(page)).toHaveCount(2)
-  expect((await scene(page)).elements[0].text).toBe(mixed)
-  await page.keyboard.press("Control+Shift+z")
-  await expect(math(page)).toContainText("新公式")
-  await page.mouse.click(540, 394)
-  await page.keyboard.press("Delete")
-  await expect(math(page)).toHaveCount(0)
-  await page.keyboard.press("Control+z")
-  await expect(math(page)).toContainText("新公式")
+  await button(page, "Markdown").click()
+  await page.mouse.move(510, 385)
+  await expect(caption).toHaveCount(0)
+  await page.mouse.click(510, 385)
+  await checkSourceCaption(page, editor(page), "Markdown")
+  const note = await submit(page, mixed)
+  await expect(caption).toHaveCount(0)
+  const point = await center(page, note)
+  await page.mouse.click(point.x, point.y)
+  await expect.poll(async () => markdown(await scene(page))[0].selected).toBe(true)
+  await expect(caption).toHaveCount(0)
+  await editNote(page, note)
+  await checkSourceCaption(page, editor(page), "Markdown")
+  await page.mouse.click(350, 730)
+  await committed(page, mixed)
+  await expect(caption).toHaveCount(0)
+  await page.keyboard.press("t")
+  await page.mouse.click(510, 555)
+  await expect(editor(page)).toBeFocused()
+  await page.keyboard.insertText(mixed)
+  await expect(editor(page)).toHaveValue(mixed)
+  await expect(caption).toHaveCount(0)
+  await page.keyboard.press("Control+Enter")
+  await expect(caption).toHaveCount(0)
 })
 
-test("Apply native text styles, move and edit a copy independently", async ({ page }) => {
-  await typeText(page, mixed)
-  await page.mouse.click(530, 398)
-  const style = page.getByRole("region", { name: "选定形状操作" })
-  await style.getByRole("button", { name: "#e03131", exact: true }).click()
-  await expect(handwritten(page).first()).toHaveCSS("color", "rgb(224, 49, 49)")
-  await expect(handwritten(page).first().locator("path").first()).toHaveCSS("fill", "rgb(224, 49, 49)")
-  await style.getByTitle("大", { exact: true }).click()
-  await expect(handwritten(page).first()).toHaveCSS("font-size", "28px")
-  await style.getByRole("button", { name: "Normal", exact: true }).click()
-  await expect(math(page).locator("svg text")).toHaveCount(0)
-  await expect(handwritten(page)).toHaveCount(0)
-  await expect(math(page).locator('path[data-c="1D70B"]')).toHaveCount(1)
-  const initial = (await math(page).boundingBox())!
-  const from = { x: initial.x + 28, y: initial.y + 14 }
-  await drag(page, from, { x: from.x + 102, y: from.y + 60 })
-  await expect.poll(async () => (await math(page).boundingBox())!.x).toBeCloseTo(initial.x + 102)
-  await page.keyboard.press("Control+d")
-  await expect(math(page)).toHaveCount(2)
-  const copy = (await math(page).last().boundingBox())!
-  await page.mouse.dblclick(copy.x + 45, copy.y + 14)
-  await expect.poll(() => nativeSource(page)).toBe(mixed)
-  await retype(page, "改成 $z$")
-  await expect(math(page).last()).toContainText("改成")
-  expect((await scene(page)).elements.map(e => e.text)).toEqual([mixed, "改成 $z$"])
-})
-
-test("Paste matrices and preserve malformed math and ordinary prices", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"])
-  await insert(page)
-  await page.mouse.dblclick(390, 150)
-  await expect.poll(() => nativeSource(page)).toBe("")
-  const source = "\\[\n\\begin{pmatrix}a & b \\\\ c & d\\end{pmatrix}\n\\]"
-  await page.evaluate(text => navigator.clipboard.writeText(text), source)
-  await page.keyboard.press("Control+v")
-  await page.mouse.click(390, 670)
-  await expect(handwritten(page)).toHaveCount(1)
-  for (const text of ["$\\badcommand$", "$x^", "$20 和 $30", "普通文字"]) {
-    await page.mouse.dblclick(405, 166)
-    await expect.poll(() => nativeSource(page)).not.toBeNull()
-    await retype(page, text)
-    await expect(math(page)).toHaveCount(0)
-    expect((await scene(page)).elements.at(-1)?.text).toBe(text)
+test("Reselecting native T while placing Markdown discards the pending markup with or without Escape", async ({ page }) => {
+  for (const cancel of [false, true]) {
+    await tools(page).click()
+    await button(page, "Markdown").click()
+    await expect.poll(() => activeTool(page)).toBe("text")
+    await page.mouse.move(480, 364)
+    await expect(placementLabel(page)).toHaveCount(0)
+    if (cancel) {
+      await page.keyboard.press("Escape")
+      await expect.poll(() => activeTool(page)).toBe("selection")
+    }
+    await page.keyboard.press("t")
+    await expect.poll(() => activeTool(page)).toBe("text")
+    await page.mouse.click(505, cancel ? 520 : 390)
+    await expect(editor(page)).toBeFocused()
+    await insertAndFinish(page, "**plain**")
+    const { elements } = await scene(page)
+    expect(elements).toHaveLength(cancel ? 2 : 1)
+    for (const el of elements) {
+      expect(el).toMatchObject({ type: "text", text: "**plain**" })
+      expect(el.meta).toBeUndefined()
+    }
   }
-  expect(polygons(await scene(page))).toHaveLength(1)
 })
 
-test("Round-trip text in standard files with and without the extension", async ({ page, browser, baseURL }) => {
-  await typeText(page, mixed)
-  await button(page, "本地保存").click()
-  await page.reload()
-  await ready(page)
-  await expect(handwritten(page)).toHaveCount(2)
-  await button(page, "只读").click()
-  await expect(tools(page)).toBeHidden()
-  await expect(handwritten(page)).toHaveCount(2)
-  await button(page, "退出只读").click()
+test("Markdown placement, editing and reopening stay free of floating controls", async ({ page }) => {
+  const floating = page.locator(".xee-md-strip").or(button(page, "完成编辑"))
+  await tools(page).click()
+  await button(page, "Markdown").click()
+  await expect.poll(() => activeTool(page)).toBe("text")
+  await page.mouse.move(510, 385)
+  await expect(placementLabel(page)).toHaveCount(0)
+  await expect(radarGhost(page)).toBeHidden()
+  expect(await allRecords(page)).toHaveLength(0)
+  await expect(floating).toHaveCount(0)
+  await page.mouse.click(510, 385)
+  await expect(editor(page)).toBeFocused()
+  await expect(placementLabel(page)).toBeHidden()
+  await page.keyboard.insertText(mixed)
+  await expect(editor(page)).toHaveValue(mixed)
+  await expect(floating).toHaveCount(0)
+  await page.mouse.click(355, 745)
+  const first = await committed(page, mixed)
+  await expect(floating).toHaveCount(0)
+  await editNote(page, first)
+  await expect(floating).toHaveCount(0)
+  const revised = await submit(page, integral)
+  expect(revised.id).toBe(first.id)
+  await expect(floating).toHaveCount(0)
+})
+
+test("Store one SVG per Markdown note and restore the exact source across edits and undo", async ({ page }) => {
+  const first = await createNote(page, mixed)
+  expect((await scene(page)).elements).toHaveLength(1)
+  const svg = await inspectSvg(page, first)
+  expect(svg.equations).toBe(2)
+  expect(svg.shapes.length).toBeGreaterThanOrEqual(5)
+  await editNote(page, first)
+  const revised = "## 面积\n\n" + mixed + "\n\n- **例子**\n- *中文*"
+  const second = await submit(page, revised)
+  expect(second.fileId).not.toBe(first.fileId)
+  expect(second.height).toBeGreaterThan(first.height)
+  expect((await scene(page)).elements).toHaveLength(1)
+  await page.keyboard.press("Control+z")
+  const restored = await committed(page, mixed)
+  expect(restored.fileId).toBe(first.fileId)
+  await page.keyboard.press("Control+Shift+z")
+  const redone = await committed(page, revised)
+  expect(redone.fileId).toBe(second.fileId)
+  await editNote(page, redone)
+  const third = await submit(page, integral)
+  expect(third.width).toBeLessThan(240)
+  expect(third.height).toBeGreaterThan(30)
+  expect((await inspectSvg(page, third)).equations).toBe(1)
+  const p = await center(page, third)
+  await page.mouse.click(p.x, p.y)
+  await page.keyboard.press("Delete")
+  await expect.poll(async () => (await scene(page)).elements.length).toBe(0)
+  await page.keyboard.press("Control+z")
+  await committed(page, integral)
+})
+
+test("Move, resize, pan and zoom a Markdown note, then edit the duplicate independently", async ({ page }) => {
+  const original = await createNote(page, "# Title\n\n" + mixed)
+  await page.mouse.click(330, 760)
+  const from = await center(page, original)
+  await drag(page, from, { x: from.x + 80, y: from.y + 60 })
+  const s = await scene(page)
+  const moved = markdown(s)[0]
+  expect(moved.x).toBeCloseTo(original.x + 80, 0)
+  expect(moved.y).toBeCloseTo(original.y + 60, 0)
+  expect(moved.fileId).toBe(original.fileId)
+  const corner = view(s, { x: moved.x + moved.width, y: moved.y + moved.height })
+  await drag(page, { x: corner.x + 4, y: corner.y + 4 }, { x: corner.x + 80, y: corner.y + 24 })
+  await expect.poll(async () => markdown(await scene(page))[0].width).toBeGreaterThan(original.width)
+  const resized = markdown(await scene(page))[0]
+  expect(resized.width / resized.height).toBeCloseTo(original.width / original.height, 1)
+  await page.keyboard.press("Control+d")
+  await expect.poll(() => sources(page)).toEqual([original.meta!.source, original.meta!.source])
+  const copy = markdown(await scene(page)).find(n => n.selected)!
+  expect(copy.id).not.toBe(original.id)
+  const p = await center(page, copy)
+  await drag(page, p, { x: p.x, y: p.y - 175 })
+  await page.mouse.move(p.x, p.y - 175)
+  await page.mouse.wheel(0, 60)
+  await expect.poll(async () => (await scene(page)).scrollY).not.toBe(s.scrollY)
+  await page.keyboard.down("Control")
+  await page.mouse.wheel(0, -90)
+  await page.keyboard.up("Control")
+  await expect.poll(async () => (await scene(page)).zoom).toBeGreaterThan(s.zoom)
+  const next = markdown(await scene(page)).find(n => n.id === copy.id)!
+  await editNote(page, next)
+  const revised = await submit(page, "# Title\n\n" + mixed.replace("2r", "3r"))
+  expect(revised.fileId).not.toBe(original.fileId)
+  const unchanged = markdown(await scene(page)).find(n => n.id === original.id)!
+  expect(unchanged).toMatchObject({ fileId: original.fileId, meta: original.meta, width: resized.width, height: resized.height })
+})
+
+test("Open Markdown files in a fresh extension instance and an unextended 0.18.1 editor", async ({ page, browser, baseURL }) => {
+  await typeText(page, mixed, 290, 235)
+  const note = await createNote(page, "# 手绘 Markdown\n\n" + integral)
+  const source = note.meta!.source!
   const data = await exportFile(page)
   const file = JSON.parse(data.toString())
-  expect(file.elements).toHaveLength(1)
-  expect(file.elements[0]).toMatchObject({ type: "text", text: mixed, originalText: mixed })
+  expect(file.type).toBe("excalidraw")
+  expect(file.elements.map((e: Note) => e.type)).toEqual(["text", "image"])
+  expect(file.elements[0]).toMatchObject({ text: mixed, originalText: mixed })
   expect(file.elements[0].customData).toBeUndefined()
-  expect(Object.keys(file.files || {})).toEqual([])
+  expect(file.elements[1].customData.excalidrawExtensions).toEqual(note.meta)
+  expect(Object.keys(file.files)).toEqual([note.fileId])
+  expect(file.files[note.fileId!]).toMatchObject({ mimeType: "image/svg+xml", dataURL: expect.stringMatching(/^data:image\/svg\+xml/) })
+  await button(page, "本地保存").click()
+  await page.reload()
+  await ready(page)
+  await committed(page, source)
   for (const plain of [true, false]) {
     const fresh = await browser.newPage({ baseURL, locale: "zh-CN", viewport: { width: 1440, height: 900 } })
     await fresh.route("**/*", route =>
       new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort())
-    await open(fresh, plain)
-    await loadFile(fresh, data)
-    await expect.poll(async () => (await scene(fresh)).elements[0]?.text).toBe(mixed)
-    await expect(handwritten(fresh)).toHaveCount(plain ? 0 : 2)
-    const s = await scene(fresh)
-    const corner = view(s, s.elements[0])
-    await fresh.mouse.dblclick(corner.x + 24, corner.y + 10)
-    await expect.poll(() => nativeSource(fresh)).toBe(mixed)
-    await fresh.close()
+    try {
+      await open(fresh, plain)
+      expect((await scene(fresh)).elements).toHaveLength(0)
+      await loadFile(fresh, data)
+      const restored = await committed(fresh, source)
+      expect(restored.fileId).toBe(note.fileId)
+      expect((await inspectSvg(fresh, restored)).equations).toBe(1)
+      const s = await scene(fresh)
+      const pos = view(s, restored)
+      const clip = { ...pos, width: restored.width * s.zoom, height: restored.height * s.zoom }
+      await expect.poll(async () => (await inkOnGreen(fresh, clip)).ink).toBeGreaterThan(100)
+      if (plain) {
+        await expect(tools(fresh)).toHaveCount(0)
+        const p = await center(fresh, restored)
+        await fresh.mouse.click(p.x, p.y)
+        await expect.poll(async () => markdown(await scene(fresh))[0].selected).toBe(true)
+      } else {
+        await editNote(fresh, restored)
+        await submit(fresh, "## 重新打开\n\n" + mixed)
+        expect((await scene(fresh)).elements[0].text).toBe(mixed)
+      }
+    } finally {
+      await fresh.close()
+    }
   }
 })
 
-test("Render and edit math offline after native fonts load", async ({ page, context }) => {
-  await typeText(page, "abc 123 xyz")
+test("Export a live Markdown edit as native text and resume the draft after import", async ({ page }) => {
+  const first = await createNote(page, mixed)
+  await editNote(page, first)
+  const draft = "## 草稿\n\n**更新** $x^2$"
+  await page.keyboard.press("Control+a")
+  await page.keyboard.insertText(draft)
+  await expect.poll(async () => (await scene(page)).elements[0].text).toBe(draft)
+  const bytes = await exportFile(page)
+  const file = JSON.parse(bytes.toString())
+  expect(file.elements).toHaveLength(1)
+  expect(file.elements[0]).toMatchObject({
+    type: "text", originalText: draft,
+    customData: { excalidrawExtensions: { kind: "markdown", schemaVersion: 1, role: "source" } },
+  })
+  expect(Object.keys(file.files)).toHaveLength(0)
+  await loadFile(page, bytes)
+  const restored = (await scene(page)).elements[0]
+  expect(restored.type).toBe("text")
+  const corner = view(await scene(page), restored)
+  await page.mouse.dblclick(corner.x + 14, corner.y + 10)
+  await expect(editor(page)).toHaveValue(draft)
+  const note = await submit(page, draft + " + 1")
+  expect((await inspectSvg(page, note)).equations).toBe(1)
+})
+
+test("Read-only, locked images and unknown Markdown versions are inert", async ({ page }) => {
+  const note = await createNote(page, mixed)
+  const p = await center(page, note)
+  const idle = async (locked = false) => {
+    const before = (await allRecords(page)).find(e => e.id === note.id)
+    await page.mouse.dblclick(p.x, p.y)
+    // Draw treats a locked image as empty space and may start ordinary text.
+    if (locked && await editor(page).count()) {
+      await expect(editor(page)).toHaveValue("")
+      await page.keyboard.press("Escape")
+    }
+    await expect(editor(page)).toHaveCount(0)
+    expect((await allRecords(page)).find(e => e.id === note.id)).toEqual(before)
+  }
+  await button(page, "只读").click()
+  await expect(tools(page)).toBeHidden()
+  await idle()
+  await button(page, "退出只读").click()
+  await remoteUpdate(page, [note.id], { locked: true })
+  await idle(true)
+  await remoteUpdate(page, [note.id], { locked: false })
+  const original = JSON.parse((await exportFile(page)).toString())
+  for (const meta of [{ ...note.meta, schemaVersion: 99 }, { ...note.meta, source: 21 }, undefined]) {
+    original.elements[0].customData.excalidrawExtensions = meta
+    await loadFile(page, Buffer.from(JSON.stringify(original)))
+    const image = (await scene(page)).elements[0]
+    const c = await center(page, image)
+    await page.mouse.click(c.x, c.y)
+    expect(image.type).toBe("image")
+    await expect(button(page, "印刷")).toHaveCount(0)
+    expect((await scene(page)).elements[0].meta).toEqual(meta)
+  }
+})
+
+test("Keep Markdown and math entirely offline, including unsafe and malformed input", async ({ page, context }) => {
+  // Draw lazily loads each Xiaolai subset touched by its own textarea.
+  await typeText(page, "普通文字重点斜体删除链接替代文字， abc 123 xyz", 295, 750)
   await page.evaluate(() => document.fonts.ready.then(() => true))
   const requests: string[] = []
-  page.on("request", request => requests.push(request.url()))
+  page.on("request", r => requests.push(r.url()))
   await context.setOffline(true)
-  await typeText(page, "$$\\frac{a+b}{c}$$", 445, 240)
-  await expect(handwritten(page).locator("rect")).toBeVisible()
-  await page.mouse.dblclick(466, 248)
-  await expect.poll(() => nativeSource(page)).toBe("$$\\frac{a+b}{c}$$")
-  await retype(page, "$x^2+y^2=z^2$")
-  await expect(handwritten(page).locator("path")).toHaveCount(8)
-  for (const input of ["$\\require{html}$", "$\\includegraphics{https://example.invalid/img}$",
-    "$\\href{https://example.invalid}{x}$", "$\\frac{a+b}{c}$"]) {
-    await page.mouse.dblclick(466, 248)
-    await expect.poll(() => nativeSource(page)).not.toBeNull()
-    await retype(page, input)
-    await expect(math(page)).toHaveCount(input.includes("frac") ? 1 : 0)
-  }
+  const source = [
+    "# Markdown",
+    "**重点**，*斜体*，~~删除~~，[链接](https://example.invalid/test)",
+    "![替代文字](https://example.invalid/image.png)",
+    '<img src="https://example.invalid/unsafe" onerror="alert(1)">',
+    "$\\require{html}$，$\\includegraphics{https://example.invalid/img}$，$\\href{https://example.invalid}{x}$",
+    "$\\frac{a+b}{c}$",
+  ].join("\n\n")
+  const note = await createNote(page, source, 400, 150)
+  const svg = await inspectSvg(page, note)
+  expect(svg.equations).toBe(1)
+  expect(svg.invalid).toBe(true)
+  await editNote(page, note)
+  const fixed = await submit(page, "$x^2+y^2=z^2$")
+  const result = await inspectSvg(page, fixed)
+  expect(result.invalid).toBe(false)
+  expect(result.shapes.length).toBeGreaterThanOrEqual(8)
   expect(requests).toEqual([])
 })
 
-test("Keep math aligned and editable while panning and zooming", async ({ page }) => {
-  await typeText(page, mixed)
-  await page.mouse.move(540, 380)
-  await page.mouse.wheel(0, 130)
-  await expect.poll(async () => (await scene(page)).scrollY).not.toBe(0)
-  await page.keyboard.down("Control")
-  await page.mouse.wheel(0, -230)
-  await page.keyboard.up("Control")
-  await expect.poll(async () => (await scene(page)).zoom).toBeGreaterThan(1)
-  const s = await scene(page)
-  const box = (await math(page).boundingBox())!
-  const expected = view(s, s.elements[0])
-  expect(box.x).toBeCloseTo(expected.x, 0)
-  expect(box.y).toBeCloseTo(expected.y, 0)
-  expect(box.width).toBeCloseTo(s.elements[0].width * s.zoom, 0)
-  const eq = (await handwritten(page).last().boundingBox())!
-  await page.mouse.dblclick(eq.x + eq.width / 2, eq.y + eq.height / 2)
-  await expect.poll(() => nativeSource(page)).toBe(mixed)
-  await expect(math(page)).toHaveCount(0)
+test("Paste Markdown tables, checklists, code and a matrix, retaining line breaks and price literals", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  const source = [
+    "# 结果", "", "- [ ] 预算 $20 和 $30", "- [x] 核算", "",
+    "| A | B |", "|---|---|", "| 1 | 2 |", "",
+    "~~~js", "const literal = '$x$'", "~~~", "",
+    "\\[", "\\begin{pmatrix}a & b \\\\ c & d\\end{pmatrix}", "\\]",
+  ].join("\n")
+  await beginCommand(page, 400, 155)
+  await page.evaluate(text => navigator.clipboard.writeText(text), source)
+  await page.keyboard.press("Control+v")
+  await expect(editor(page)).toHaveValue(source)
+  await page.keyboard.press("Control+Enter")
+  const note = await committed(page, source)
+  const svg = await inspectSvg(page, note)
+  expect(svg.equations).toBe(1)
+  expect(svg.invalid).toBe(false)
+  expect(svg.height).toBeGreaterThan(180)
+  await editNote(page, note)
+})
+
+test("Markdown keeps the standard menu and redraws legacy print notes only after editing", async ({ page }) => {
+  const source = "$\\sqrt{\\textcolor{#6741d9}{\\pi}}$"
+  const hand = await createNote(page, source)
+  expect(hand.meta).toMatchObject({ options: { hand: true } })
+  const svg = await inspectSvg(page, hand)
+  expect(svg.purple).toBe(true)
+  expect(svg.shapes).toHaveLength(2)
+  const p = await center(page, hand)
+  await page.mouse.click(p.x, p.y)
+  await expect.poll(async () => markdown(await scene(page))[0].selected).toBe(true)
+  await expect(page.locator(".xee-md-strip")).toHaveCount(0)
+  await openStandardTools(page)
+  await page.keyboard.press("Escape")
+
+  // A legacy SVG is authoritative on import, even if its hand flag is false.
+  const file = JSON.parse((await exportFile(page)).toString())
+  const image = file.elements[0]
+  const data = image.customData.excalidrawExtensions
+  Object.assign(data.options, { hand: false, color: "#1971c2" })
+  const oldSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="58" height="32" viewBox="0 0 58 32">' +
+    '<text x="2" y="24" font-size="20" fill="#6741d9">√π</text></svg>'
+  const preview = file.files[image.fileId]
+  delete file.files[image.fileId]
+  image.fileId = preview.id = "1234567890abcdef1234567890abcdef12345678"
+  preview.dataURL = "data:image/svg+xml;base64," + Buffer.from(oldSvg).toString("base64")
+  file.files[image.fileId] = preview
+  await loadFile(page, Buffer.from(JSON.stringify(file)))
+  const legacy = markdown(await scene(page))[0]
+  expect(legacy).toMatchObject({ id: hand.id, fileId: image.fileId, meta: data })
+  const point = await center(page, legacy)
+  await page.mouse.click(point.x, point.y)
+  await expect.poll(async () => markdown(await scene(page))[0].selected).toBe(true)
+  await openStandardTools(page)
+  await page.keyboard.press("Escape")
+  const unchanged = JSON.parse((await exportFile(page)).toString())
+  expect(unchanged.elements[0].customData.excalidrawExtensions).toEqual(data)
+  expect(unchanged.files[image.fileId].dataURL).toBe(preview.dataURL)
+
+  // Submitting identical source must still redraw a print preview.
+  await editNote(page, legacy)
+  await page.keyboard.press("Control+Enter")
+  const updated = await committed(page, source)
+  expect(updated.id).toBe(legacy.id)
+  expect(updated.fileId).not.toBe(legacy.fileId)
+  expect(updated.meta).toMatchObject({ options: { ...data.options, hand: true } })
+  const rendered = await inspectSvg(page, updated)
+  expect(rendered.purple).toBe(true)
+  expect(rendered.shapes).toEqual(svg.shapes)
+  await editNote(page, updated)
+})
+
+test("Preserve handwritten pi and distinguish variant letters in the saved SVG", async ({ page }) => {
+  const source = "$\\pi + π + \\frac{\\pi}{2} + e^{i\\pi} + \\Pi + \\varpi$"
+  const note = await createNote(page, source)
+  const { shapes } = await inspectSvg(page, note)
+  expect(shapes.filter(d => d === shapes[0])).toHaveLength(4)
+  expect(new Set([shapes[0], shapes.at(-3), shapes.at(-1)]).size).toBe(3)
+  await editNote(page, note)
+})
+
+test("Preserve CJK and separate adjacent letters in Markdown math", async ({ page }) => {
+  const source = "中文 $\\text{面积 sdf}=\\pi r^2$，测试 $\\text{sdf}$"
+  const note = await createNote(page, source)
+  const svg = await inspectSvg(page, note)
+  expect(svg.equations).toBe(2)
+  expect(svg.text).toContain("面积")
+  expect(svg.letters).toHaveLength(3)
+  const [s, d, f] = svg.letters
+  expect(d - s).toBeGreaterThan(0)
+  expect(f - d).toBeGreaterThan(0)
+  await editNote(page, note)
+})
+
+test("Render and edit Markdown math without WebAssembly", async ({ page }) => {
+  await page.evaluate(() => Object.defineProperty(window, "WebAssembly", { value: undefined }))
+  const note = await createNote(page, integral)
+  const svg = await inspectSvg(page, note)
+  expect(svg.equations).toBe(1)
+  expect(svg.formel).toBe(0)
+  expect(svg.shapes.length).toBeGreaterThan(2)
+  await editNote(page, note)
 })
 
 test("Create and edit charts with mixed text offline", async ({ page, context }) => {
@@ -2204,63 +3182,11 @@ test("Create and edit charts with mixed text offline", async ({ page, context })
   await checkVertex(page, 1, 50)
   await page.keyboard.press("Control+z")
   await checkVertex(page, 1, 80)
-  await typeText(page, "面积是 $\\pi r^2$", 285, 180)
-  await expect(handwritten(page)).toHaveCount(1)
-  await expect(handwritten(page).locator("path")).toHaveCount(3)
+  const note = await createNote(page, "面积是 $\\pi r^2$", 285, 180)
+  expect((await inspectSvg(page, note)).shapes).toHaveLength(3)
   expect(requests).toEqual([])
 })
 
-test("Preserve handwritten pi and distinguish variant letters", async ({ page }) => {
-  const source = "$\\pi + π + \\frac{\\pi}{2} + e^{i\\pi} + \\Pi + \\varpi$"
-  await typeText(page, source, 300, 320)
-  // CuteNote shares the outlines of pi and varpi. The fallback must preserve both.
-  const svg = math(page).locator("svg")
-  await expect(svg).toBeVisible()
-  const shapes = await svg.locator("path").evaluateAll(ps => ps.map(p => p.getAttribute("d")))
-  expect(shapes.filter(d => d === shapes[0])).toHaveLength(4)
-  expect(new Set([shapes[0], shapes.at(-3), shapes.at(-1)]).size).toBe(3)
-  await page.mouse.dblclick(320, 332)
-  await expect.poll(() => nativeSource(page)).toBe(source)
-})
-
-const integral = "$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$"
-
-async function expectFitted(page: Page) {
-  await expect.poll(async () => {
-    const element = (await scene(page)).elements.find(e => e.text === integral)
-    if (!element) return false
-    const size = await handwritten(page).boundingBox()
-    return size && Math.abs(element.width - size.width) < 2 &&
-      element.height >= size.height - 1 && element.height < size.height + 12
-  }).toBe(true)
-}
-
-test("Fit the selection to rendered math and delete in one step", async ({ page }) => {
-  await typeText(page, integral, 480, 285)
-  await expectFitted(page)
-  const box = (await math(page).boundingBox())!
-  expect(box.width).toBeLessThan(160)
-  expect(box.height).toBeGreaterThan(40)
-  // Check undo before making a selection: Draw 0.18.1 also records a click
-  // that changes the selection, including on a plain canvas.
-  await page.keyboard.press("Control+z")
-  await expect(math(page)).toHaveCount(0)
-  await page.keyboard.press("Control+Shift+z")
-  await expectFitted(page)
-  await page.mouse.click(710, 292)
-  expect((await scene(page)).elements[0].selected).toBe(false)
-  await page.mouse.click(489, box.y + box.height - 6)
-  expect((await scene(page)).elements[0].selected).toBe(true)
-  await page.mouse.dblclick(489, box.y + box.height - 6)
-  await expect.poll(() => nativeSource(page)).toBe(integral)
-  await retype(page, "$x$")
-  await expect.poll(async () => (await scene(page)).elements[0].width).toBeLessThan(26)
-  await page.keyboard.press("Control+z")
-  await expectFitted(page)
-})
-
-// Inspect the composited screenshot, including the canvas and transparent text,
-// independently of the engine's DOM and of the extension's layer ordering.
 async function inkOnGreen(page: Page, clip = { x: 480, y: 285, width: 130, height: 54 }) {
   const shot = await page.screenshot({ clip })
   return page.evaluate(async bytes => {
@@ -2278,19 +3204,132 @@ async function inkOnGreen(page: Page, clip = { x: 480, y: 285, width: 130, heigh
   }, [...shot])
 }
 
-test("Hide trailing delimiters below multiline matrices", async ({ page }) => {
-  const source = "$$\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix}\n\n$$"
-  await typeText(page, source)
-  await expect(handwritten(page)).toHaveCount(1)
-  await expect.poll(async () => (await scene(page)).elements.find(e => e.text === source)?.height).toBeLessThan(75)
-  const box = (await math(page).boundingBox())!
-  const clip = { x: Math.floor(box.x), y: Math.ceil(box.y + box.height), width: 60, height: 30 }
-  expect((await inkOnGreen(page, clip)).ink).toBe(0)
+test.describe("Fractional display scaling", () => {
+  test.use({ deviceScaleFactor: 1.5 })
+  test("Composite the scene once across both edges of a formula", async ({ page }) => {
+    const note = await createNote(page, "$\\sqrt{d}\\qquad\\qquad\\qquad\\sqrt{d}$", 544, 340)
+    expect((await inspectSvg(page, note)).equations).toBe(1)
+    const middle = await center(page, note)
+    const left = Math.round(middle.x) - 14
+    const top = Math.round(middle.y)
+    await page.mouse.click(360, 730)
+    await page.keyboard.press("p")
+    await page.evaluate(() => {
+      const api = (window as TestWindow).__draw!
+      api.updateScene({ appState: { currentItemStrokeColor: "#1e1e1e", currentItemStrokeWidth: 4 } })
+    })
+    await drag(page, { x: left, y: 269 }, { x: left, y: 443 })
+    await annotate(page)
+    await button(page, "荧光笔").click()
+    await drag(page, { x: left + 28, y: 269 }, { x: left + 28, y: 443 })
+    await page.mouse.move(950, 730)
+    for (const shift of [0, 1, 2]) {
+      await page.evaluate(([shift, left, top]) => {
+        const api = (window as TestWindow).__draw!
+        api.updateScene({ appState: {
+          zoom: { value: 5 } as ReturnType<typeof api.getAppState>["zoom"],
+          scrollX: 700 / 5 - left, scrollY: (400 + shift) / 5 - top,
+        } })
+      }, [shift, left, top])
+      expect(note.height * (await scene(page)).zoom).toBeGreaterThan(100)
+      // Sample continuously through both boundaries. A partially clipped
+      // white background used to turn #1e1e1e into #565656 on a single row.
+      const shot = await page.screenshot({ clip: { x: 680, y: 220, width: 180, height: 320 } })
+      const bands = await page.evaluate(async bytes => {
+        const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }))
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!
+        ctx.drawImage(bitmap, 0, 0)
+        bitmap.close()
+        return [20, 160].map(x => {
+          const column = ctx.getImageData(x * devicePixelRatio, 0, 1, ctx.canvas.height).data
+          let delta = 0
+          for (let i = 4; i < column.length; ++i) delta = Math.max(delta, Math.abs(column[i] - column[i % 4]))
+          return { rgb: [...column.slice(0, 3)], delta }
+        })
+      }, [...shot])
+      expect(bands[0].rgb).toEqual([30, 30, 30])
+      expect(bands[1].rgb[2]).toBeLessThan(200)
+      expect(bands[0].delta).toBe(0)
+      expect(bands[1].delta).toBeLessThanOrEqual(1)
+    }
+  })
+})
+
+test("Match native pen and annotation tips across a transparent Markdown image", async ({ page, context }) => {
+  const note = await createNote(page, mixed, 500, 360)
+  expect((await inspectSvg(page, note)).equations).toBe(2)
+  await page.mouse.click(360, 720)
+  await page.keyboard.press("p")
+  await page.evaluate(() => {
+    const api = (window as TestWindow).__draw!
+    api.updateScene({ appState: { currentItemStrokeWidth: 4, currentItemStrokeColor: "#e03131" } })
+  })
+  const line = async (x: number, y: number, endX: number, endY: number, steps: number) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(endX, endY, { steps })
+    await page.mouse.up()
+  }
+  await line(450, 379, 730, 379, 14)
+  await line(565, 329, 689, 388, 6)
+  await annotate(page)
+  await inkInspector(page).getByTitle("特粗", { exact: true }).click()
+  await line(670, 430, 585, 386, 5)
+  await page.mouse.move(910, 710)
+  // A file round trip clears lastCommittedPoint, which would mask the bug.
+  // Send the live elements unchanged to a second, unextended editor.
+  const strokes = await page.evaluate(() => (window as TestWindow).__draw!.getSceneElements()
+    .filter(e => e.type === "freedraw"))
+  expect(strokes).toHaveLength(3)
+  expect(strokes.every(e => e.lastCommittedPoint)).toBe(true)
+  const native = await context.newPage()
+  await open(native, true)
+  await native.evaluate(elements => {
+    const api = (window as TestWindow).__draw!
+    api.updateScene({ elements, captureUpdate: "NEVER" })
+  }, strokes)
+  async function capture(target: Page, z: number, offset: number) {
+    await target.evaluate(async ([z, offset]) => {
+      const api = (window as TestWindow).__draw!
+      api.updateScene({ appState: {
+        zoom: { value: z } as ReturnType<typeof api.getAppState>["zoom"],
+        scrollX: 650 / z - 650, scrollY: 400 / z - 400 + offset,
+      } })
+      await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+    }, [z, offset])
+    return [...await target.screenshot({ clip: { x: 455, y: 295, width: 425, height: 264 } })]
+  }
+  for (const [z, offset] of [[2.7, 16.7], [3.3, 24.37]]) {
+    const images = [await capture(native, z, offset), await capture(page, z, offset)]
+    expect(await sources(page)).toEqual([mixed])
+    const result = await page.evaluate(async images => {
+      const [plain, mixed] = await Promise.all(images.map(async bytes => {
+        const bmp = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }))
+        const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d")!
+        ctx.drawImage(bmp, 0, 0)
+        bmp.close()
+        return ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height).data
+      }))
+      let red = 0, missing = 0
+      for (let i = 0; i < plain.length; i += 4) {
+        if (plain[i] < 210 || plain[i + 1] > 55 || plain[i + 2] > 55) continue
+        red++
+        if (mixed[i] < 160 || mixed[i + 1] > 114 || mixed[i + 2] > 114) missing++
+      }
+      return { red, missing }
+    }, images)
+    expect(result.red).toBeGreaterThan(15000)
+    expect(result.missing).toBeLessThan(12)
+  }
+  await native.close()
 })
 
 test("Check compositing pixels, stacking order and undo without requests", async ({ page, context }) => {
-  await typeText(page, integral, 480, 285)
-  await expectFitted(page)
+  const note = await createNote(page, integral, 480, 285)
+  await page.mouse.click(330, 760)
+  const top = view(await scene(page), note)
+  const clip = { ...top, width: note.width, height: note.height }
+  const pixels = () => inkOnGreen(page, clip)
   await page.evaluate(() => (window as TestWindow).__draw!.updateScene({
     appState: { currentItemBackgroundColor: "#b2f2bb", currentItemFillStyle: "solid", currentItemRoughness: 0 },
   }))
@@ -2298,116 +3337,16 @@ test("Check compositing pixels, stacking order and undo without requests", async
   page.on("request", request => requests.push(request.url()))
   await context.setOffline(true)
   await page.keyboard.press("r")
-  await drag(page, { x: 444, y: 250 }, { x: 667, y: 370 })
-  await expect.poll(() => inkOnGreen(page)).toEqual({ ink: 0, white: 0 })
+  await drag(page, { x: top.x - 22, y: top.y - 24 }, { x: top.x + note.width + 25, y: top.y + note.height + 25 })
+  await expect.poll(() => pixels()).toEqual({ ink: 0, white: 0 })
   await page.keyboard.press("Control+Shift+BracketLeft")
-  await expect.poll(async () => (await inkOnGreen(page)).ink).toBeGreaterThan(100)
-  expect((await inkOnGreen(page)).white).toBe(0)
+  await expect.poll(async () => (await pixels()).ink).toBeGreaterThan(100)
+  expect((await pixels()).white).toBe(0)
   await page.keyboard.press("Control+Shift+BracketRight")
-  await expect.poll(() => inkOnGreen(page)).toEqual({ ink: 0, white: 0 })
+  await expect.poll(() => pixels()).toEqual({ ink: 0, white: 0 })
   await page.keyboard.press("Control+z")
-  await expect.poll(async () => (await inkOnGreen(page)).ink).toBeGreaterThan(100)
+  await expect.poll(async () => (await pixels()).ink).toBeGreaterThan(100)
   expect(requests).toEqual([])
-})
-
-test("Edit ordinary text over mixed content and clear old source bounds", async ({ page }) => {
-  await typeText(page, mixed, 480, 285)
-  await typeText(page, "hah", 510, 470)
-  await drag(page, { x: 524, y: 483 }, { x: 524, y: 298 })
-  await expect.poll(async () => (await scene(page)).elements.at(-1)?.text).toBe("hah")
-  await expect(page.locator(".xee-scene-slice svg text")).toHaveText("hah")
-  await drag(page, { x: 524, y: 298 }, { x: 761, y: 298 })
-  await expect(page.locator(".xee-scene-slice")).toHaveCount(0)
-  await page.mouse.dblclick(761, 298)
-  await expect.poll(() => nativeSource(page)).toBe("hah")
-  await expect(math(page)).toHaveCount(1)
-})
-
-test("Preserve geometry for read-only and locked text", async ({ page }) => {
-  await typeText(page, integral)
-  await expectFitted(page)
-  const file = JSON.parse((await exportFile(page)).toString())
-  const [text] = file.elements
-  text.width = 390
-  text.height = 25
-  text.locked = true
-  text.customData = { owner: "test" }
-  await loadFile(page, Buffer.from(JSON.stringify(file)))
-  await expect(handwritten(page)).toHaveCount(1)
-  expect((await scene(page)).elements[0].width).toBe(390)
-  await button(page, "只读").click()
-  await page.evaluate(() => {
-    const api = (window as TestWindow).__draw!
-    api.updateScene({ elements: api.getSceneElements().map(e => ({ ...e, locked: false, version: e.version + 1 })) })
-  })
-  await expect(handwritten(page)).toHaveCount(1)
-  expect((await scene(page)).elements[0].width).toBe(390)
-  await button(page, "退出只读").click()
-  await expectFitted(page)
-  const before = await allRecords(page)
-  await page.mouse.move(430, 380)
-  await page.mouse.wheel(0, 160)
-  await expect.poll(async () => (await scene(page)).scrollY).not.toBe(0)
-  expect(await allRecords(page)).toEqual(before)
-  const saved = JSON.parse((await exportFile(page)).toString())
-  expect(saved.elements[0]).toMatchObject({ type: "text", originalText: integral, customData: { owner: "test" } })
-})
-
-test("Preserve CJK, Latin and spaces with CuteNote", async ({ page }) => {
-  const source = "中文 $\\text{面积 sdf}=\\pi r^2$，测试 $\\text{sdf}$"
-  await typeText(page, source, 345, 269)
-  await expect(math(page).locator("math mtext")).toHaveText("面积 sdf")
-  await expect(handwritten(page).locator("path")).toHaveCount(3)
-  await expect(math(page)).toContainText("中文")
-  await expect(math(page)).toContainText("，测试")
-  await page.evaluate(() => document.fonts.ready.then(() => true))
-  const xs = await handwritten(page).locator("path").evaluateAll(ps => ps.map(p => p.getBoundingClientRect().left))
-  expect(xs[1] - xs[0]).toBeGreaterThan(3)
-  expect(xs[2] - xs[1]).toBeGreaterThan(3)
-  expect(await math(page).evaluate(el => (el as HTMLElement).translate)).toBe(false)
-  await page.mouse.dblclick(366, 278)
-  await expect.poll(() => nativeSource(page)).toBe(source)
-})
-
-test("Locate and clear live diagnostics without breaking valid math", async ({ page }) => {
-  const mark = page.locator(".xee-invalid")
-  const tip = page.locator(".xee-formula-error")
-  const source = "中文 $x^2$，测试 $\\frac{1+\\badcmd}{2}$"
-  await page.mouse.click(310, 745)
-  await page.keyboard.press("t")
-  await page.mouse.click(350, 305)
-  await expect.poll(() => nativeSource(page)).toBe("")
-  await page.keyboard.insertText(source)
-  await expect(mark).toHaveText("\\badcmd")
-  await expect(mark).toHaveCSS("text-decoration-style", "wavy")
-  await expect(mark).toHaveCSS("text-decoration-color", "rgb(224, 49, 49)")
-  await expect(tip).toContainText("不支持的命令")
-  const aligned = async () => {
-    const a = (await mark.boundingBox())!, b = (await tip.boundingBox())!
-    expect(Math.abs(a.x + a.width / 2 - b.x - b.width / 2)).toBeLessThan(2)
-    expect(b.y).toBeGreaterThan(a.y + a.height)
-  }
-  await aligned()
-  await page.mouse.click(340, 665)
-  await expect(handwritten(page)).toHaveCount(1)
-  await expect(math(page)).toContainText("$\\frac{1+\\badcmd}{2}$")
-  await expect(mark).toHaveText("\\badcmd")
-  await aligned()
-  expect((await scene(page)).elements[0].text).toBe(source)
-  await page.mouse.dblclick(365, 315)
-  await expect.poll(() => nativeSource(page)).toBe(source)
-  await retype(page, "$\\frac{1}{$")
-  await expect(tip).toContainText("缺少右花括号")
-  await expect(mark).toHaveText("{")
-  await button(page, "只读").click()
-  await expect(tip).toHaveCount(0)
-  await button(page, "退出只读").click()
-  await page.mouse.dblclick(365, 315)
-  await expect.poll(() => nativeSource(page)).not.toBeNull()
-  await retype(page, "$\\frac{1}{2}$")
-  await expect(handwritten(page).locator("rect")).toHaveCount(1)
-  await expect(tip).toHaveCount(0)
-  await expect(mark).toHaveCount(0)
 })
 
 test("Search, preview and copy offline without consuming native help keys", async ({ page, context }) => {
@@ -2426,13 +3365,13 @@ test("Search, preview and copy offline without consuming native help keys", asyn
   await expect(dialog.getByText("github.com/CharacteristicPolynomial/excalidraw-extensions")).toBeVisible()
   await expect(dialog.locator("a")).toHaveCount(0)
   const query = dialog.getByRole("searchbox")
-  await query.fill("emph")
-  const emphasis = dialog.getByRole("button", { name: "复制 \\emph{重点 Focus}", exact: true })
-  await expect(emphasis.locator(".xee-example span")).toHaveCSS("font-style", "italic")
+  await query.fill("斜体")
+  const emphasis = dialog.getByRole("button", { name: "复制 *重点 Focus*", exact: true })
+  await expect(emphasis.locator(".xee-example img")).toBeVisible()
   await emphasis.click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("\\emph{重点 Focus}")
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("*重点 Focus*")
   await query.fill("积分")
-  await expect(dialog.locator("svg[data-xee-formel]").first()).toBeVisible()
+  await expect(dialog.locator(".xee-example img").first()).toBeVisible()
   await query.fill("\\text")
   await dialog.getByRole("button", { name: "复制 $\\text{测试 sdf}+1$" }).click()
   await expect(dialog.getByRole("status")).toHaveText("已复制")
@@ -2441,7 +3380,7 @@ test("Search, preview and copy offline without consuming native help keys", asyn
   while (await button(page, "显示更多").count()) await button(page, "显示更多").click()
   await expect(dialog.locator(".xee-example")).toHaveCount(483)
   await query.fill("infty")
-  await expect(dialog.getByRole("button", { name: "复制 $\\infty$", exact: true }).locator("svg[data-xee-formel]")).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "复制 $\\infty$", exact: true }).locator(".xee-example img")).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(dialog).toHaveCount(0)
   expect(await allRecords(page)).toEqual(before)
@@ -2449,40 +3388,6 @@ test("Search, preview and copy offline without consuming native help keys", asyn
   await context.setOffline(false)
   await page.mouse.click(1404, 866)
   await expect.poll(() => page.evaluate(() => (window as TestWindow).__draw!.getAppState().openDialog?.name)).toBe("help")
-})
-
-test("Reject executable markup and distinguish math alphabets", async ({ page }) => {
-  await typeText(page, "$\\text{<img src=x>}+\\sqrt{x}+\\infty$")
-  await expect(handwritten(page).locator("path")).toHaveCount(15)
-  await expect(handwritten(page).locator("rect")).toHaveCount(1)
-  await expect(handwritten(page).locator("img, a, script, [href], [src], [style], [onclick]")).toHaveCount(0)
-  await page.mouse.dblclick(525, 396)
-  await retype(page, "$\\mathbb{R}+R$")
-  await expect(math(page).locator("svg path")).toHaveCount(3)
-})
-
-test("Align the radical and overbar and preserve local color", async ({ page }) => {
-  const input = "$\\sqrt{\\textcolor{#6741d9}{\\pi}}$"
-  await typeText(page, input)
-  const svg = handwritten(page)
-  await expect(svg.locator("path")).toHaveCount(2)
-  await expect(svg.locator("text, image, foreignObject, style, use, script, [href]")).toHaveCount(0)
-  await expect(svg.locator("path").last()).toHaveCSS("fill", "rgb(103, 65, 217)")
-  const hook = (await svg.locator("path").first().boundingBox())!
-  const bar = (await svg.locator("rect").boundingBox())!
-  expect(Math.abs(hook.y - bar.y)).toBeLessThan(0.05)
-  expect(hook.x + hook.width).toBeGreaterThan(bar.x)
-  await page.mouse.dblclick(hook.x + 5, hook.y + 8)
-  await expect.poll(() => nativeSource(page)).toBe(input)
-})
-
-test("Render and edit math without WebAssembly", async ({ page }) => {
-  await page.evaluate(() => Object.defineProperty(window, "WebAssembly", { value: undefined }))
-  await typeText(page, integral)
-  await expect(math(page).locator("math mfrac")).toHaveCount(1)
-  await expect(handwritten(page)).toHaveCount(0)
-  await page.mouse.dblclick(525, 396)
-  await expect.poll(() => nativeSource(page)).toBe(integral)
 })
 
 test("Language changes preserve the chart, edits and undo history", async ({ page }) => {
@@ -2496,15 +3401,18 @@ test("Language changes preserve the chart, edits and undo history", async ({ pag
     await language.selectOption(code)
     await expect(page.locator("html")).toHaveAttribute("lang", code)
     await expect(button(page, m.tools)).toBeVisible()
-    await expect(page.getByRole("form", { name: m.editRadar })).toBeVisible()
-    await expect(page.getByLabel(m.batch, { exact: true })).toHaveValue(/61/)
-    await expect(button(page, m.add)).toBeVisible()
+    await expect(page.getByLabel(m.batch, { exact: true })).toHaveCount(0)
+    await button(page, m.tools).click()
+    await expect(button(page, m.radar)).toBeVisible()
+    await expect(page.locator(".xee-choices select, .xee-choices input")).toHaveCount(0)
+    await page.keyboard.press("Escape")
+    await expect(handle(page, 1)).toHaveAccessibleName("维度2 61")
     expect((await scene(page)).id).toBe(initial.id)
     expect(await allRecords(page)).toEqual(before)
     await button(page, m.help).click()
     const dialog = page.getByRole("dialog", { name: m.help })
     await dialog.getByRole("searchbox").fill(m.integral)
-    await expect(dialog.locator(".xee-equation").first()).toBeVisible()
+    await expect(dialog.locator(".xee-example img").first()).toBeVisible()
     await button(page, m.closeHelp).click()
   }
   await handle(page, 0).click()
@@ -2520,17 +3428,102 @@ test("Localized suggestions, validation and new chart data follow the canvas lan
     await page.locator(".demo-language").selectOption(code)
     await button(page, m.tools).click()
     await button(page, m.radar).click()
-    const input = page.getByLabel(m.batch, { exact: true })
-    await expect(input).toHaveValue(new RegExp("^" + m.accuracy + " 90"))
+    await expect.poll(() => activeTool(page)).toBe("custom")
+    await dragCenteredChart(page, m)
+    const input = await editData(page, m.batch)
+    await expect(page.getByTestId("source-caption")).toHaveText(m.radar)
     await input.fill("A 200")
     await expect(page.getByRole("alert")).toContainText(m.integer)
     await input.press("Escape")
-    await input.focus()
+    await editData(page, m.batch)
     await input.press("Control+Home")
     await page.keyboard.insertText("\\fr")
-    await expect(page.getByRole("listbox", { name: m.complete }).getByRole("option", { selected: true })).toHaveAccessibleName("\\frac " + m.fraction)
-    await input.press("Escape")
+    await expect(page.getByRole("listbox", { name: m.complete })).toHaveCount(0)
     await input.press("Escape")
     await page.mouse.click(310, 730)
+    await button(page, m.tools).click()
+    await button(page, "Markdown").click()
+    await page.mouse.click(310, 145 + 85 * ["en", "zh-TW", "ja-JP", "zh-CN"].indexOf(code))
+    await expect(editor(page)).toBeFocused()
+    await expect(page.getByTestId("source-caption")).toHaveText(m.markdown)
+    await page.keyboard.insertText("\\fr")
+    await expect(page.getByRole("listbox", { name: m.complete }).getByRole("option", { selected: true })).toHaveAccessibleName("\\frac " + m.fraction)
+    await page.keyboard.press("Escape")
+    await page.keyboard.press("Control+a")
+    await page.keyboard.press("Backspace")
+    await page.keyboard.press("Control+Enter")
+    await expect(editor(page)).toHaveCount(0)
   }
+})
+
+test("An empty Markdown edit deletes the note and undo restores the original SVG", async ({ page }) => {
+  await beginCommand(page)
+  await page.keyboard.press("Control+Enter")
+  await expect(editor(page)).toHaveCount(0)
+  expect((await scene(page)).elements).toHaveLength(0)
+  const original = await createNote(page, mixed)
+  await editNote(page, original)
+  await page.keyboard.press("Control+a")
+  await page.keyboard.press("Backspace")
+  await expect(editor(page)).toHaveValue("")
+  await page.keyboard.press("Control+Enter")
+  await expect(editor(page)).toHaveCount(0)
+  await expect.poll(async () => (await scene(page)).elements.length).toBe(0)
+  await page.keyboard.press("Control+z")
+  const restored = await committed(page, mixed)
+  expect(restored.fileId).toBe(original.fileId)
+  expect((await inspectSvg(page, restored)).equations).toBe(2)
+  await editNote(page, restored)
+})
+
+test("Repeatedly inspecting Markdown source reuses the same image file", async ({ page }) => {
+  const original = await createNote(page, "# 结论\n\n" + integral)
+  for (const finish of ["Control+Enter", "blur", "Control+Enter"]) {
+    await editNote(page, original)
+    if (finish === "blur") await page.mouse.click(355, 745)
+    else await page.keyboard.press(finish)
+    const note = await committed(page, original.meta!.source!)
+    expect(note).toMatchObject({
+      id: original.id, fileId: original.fileId, width: original.width, height: original.height,
+      x: original.x, y: original.y, meta: original.meta,
+    })
+    const files = await page.evaluate(() => Object.keys((window as TestWindow).__draw!.getFiles()))
+    expect(files).toEqual([original.fileId])
+  }
+})
+
+test("Native style controls update Markdown color and size without changing the source", async ({ page }) => {
+  const original = await createNote(page, mixed)
+  await editNote(page, original)
+  const inspector = page.getByRole("region", { name: "选定形状操作" })
+  await inspector.getByRole("button", { name: "#e03131", exact: true }).click()
+  await inspector.getByTitle("大", { exact: true }).click()
+  await expect(editor(page)).toHaveValue(mixed)
+  await editor(page).press("Control+Enter")
+  const updated = await committed(page, mixed)
+  expect(updated.meta).toMatchObject({ options: { color: "#e03131", fontSize: 28 } })
+  expect(updated.fileId).not.toBe(original.fileId)
+  expect(updated.width).toBeGreaterThan(original.width)
+  expect(updated.height).toBeGreaterThan(original.height)
+  const color = await page.evaluate(id => {
+    const file = (window as TestWindow).__draw!.getFiles()[id!]
+    const xml = atob(file.dataURL.slice(file.dataURL.indexOf(",") + 1))
+    return new DOMParser().parseFromString(xml, "image/svg+xml").documentElement.getAttribute("color")
+  }, updated.fileId)
+  expect(color).toBe("#e03131")
+  await editNote(page, updated)
+  expect((await scene(page)).elements[0].fontSize).toBe(28)
+})
+
+test("Wrap long Markdown source in the native editor without adding hard breaks", async ({ page }) => {
+  const source = "## 评估\n\n精确率 $P=\\dfrac{54}{54+6}=\\textcolor{#1971c2}{90\\%}$"
+  const original = await createNote(page, source)
+  await editNote(page, original)
+  const box = (await editor(page).boundingBox())!
+  expect(box.width).toBeLessThanOrEqual(Math.max(original.width, 320) + 2)
+  await editor(page).press("Control+End")
+  await page.keyboard.insertText("。")
+  await editor(page).press("Control+Enter")
+  const modified = await committed(page, source + "。")
+  await editNote(page, modified)
 })

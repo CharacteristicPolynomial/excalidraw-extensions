@@ -54,31 +54,20 @@ export async function buildConsumer({ test = false } = {}) {
   write("app.tsx", `
 import { StrictMode, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Excalidraw, languages, convertToExcalidrawElements } from "@excalidraw/excalidraw"
+import { Excalidraw, languages } from "@excalidraw/excalidraw"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import "@excalidraw/excalidraw/index.css"
 import { useExcalidrawExtensions } from "excalidraw-extensions"
 import "excalidraw-extensions/style.css"
 
 const params = new URLSearchParams(location.search)
-const sample = params.get("math") === "1" ? {
-  elements: convertToExcalidrawElements([
-    "面积是 $\\\\pi r^2$，直径是 $2r$",
-    "$$\\\\text{速度} = \\\\frac{\\\\text{距离}}{\\\\text{时间}}$$",
-    "$$\\\\int_{-\\\\infty}^{+\\\\infty} e^{-x^2}\\\\,dx = \\\\sqrt{\\\\textcolor{#6741d9}{\\\\pi}}$$",
-  ].map((text, i) => ({
-    type: "text" as const, text, fontSize: 28,
-    x: Math.max(40, window.innerWidth / 2 - 172),
-    y: Math.max(128, window.innerHeight / 2 - 134) + 115 * i,
-  }))),
-} : undefined
-
-function App() {
+${test ? "const draws = (window as Window & {__draws?: ExcalidrawImperativeAPI[]}).__draws = [] as ExcalidrawImperativeAPI[]" : ""}
+function App({ index = 0 }: { index?: number }) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const sidebar = params.get("floating") === "0"
   const ext = useExcalidrawExtensions({ api, readOnly: false, sidebar })
   return <div style={{ position: "relative", ${layout} }}>
-    <Excalidraw initialData={sample} langCode={params.get("lang") ?? ${test ? '"zh-CN"' : 'languages.find(l => l.code === navigator.language)?.code ?? "en"'}} excalidrawAPI={setApi} renderTopRightUI={${toolbar}}>
+    <Excalidraw langCode={params.get("lang") ?? ${test ? '"zh-CN"' : 'languages.find(l => l.code === navigator.language)?.code ?? "en"'}} excalidrawAPI={${test ? "a => { draws[index] = a; setApi(a) }" : "setApi"}} renderTopRightUI={${toolbar}}>
       {ext.sidebar}
     </Excalidraw>
     {ext.overlay}
@@ -86,7 +75,7 @@ function App() {
 }
 createRoot(document.getElementById("box")!).render(<StrictMode>
   {params.has("pair") ? <div style={{display:"flex"}}>
-    {[0, 1].map(n => <div key={n} data-test-canvas={n} style={{width:"50%"}}><App /></div>)}
+    {[0, 1].map(n => <div key={n} data-test-canvas={n} style={{width:"50%"}}><App index={n} /></div>)}
   </div> : <App />}
 </StrictMode>)
 `)

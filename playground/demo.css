@@ -89,8 +89,16 @@
   .demo-tools span { display: none; }
 }
 
-@media (max-width: 720px) {
+/* Keep the local file controls clear of the editor's footer at every
+   tool state. The public playground has no file control strip. */
+@media (min-width: 880px) {
+  .demo-tools { transform: translateX(max(-50%, calc(412px - 50vw))); }
+}
+@media (max-width: 879px) {
   .demo-tools { bottom: 76px; }
+}
+@media (max-width: 660px) {
+  .demo-tools { bottom: 132px; }
 }
 
 @media (min-width: 520px) and (max-width: 950px) and (max-height: 690px) {

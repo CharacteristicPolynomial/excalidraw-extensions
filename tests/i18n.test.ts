@@ -18,7 +18,10 @@ test("all bundled translations preserve placeholders and valid chart defaults", 
       expect(m[key].trim(), locale + "." + key).not.toBe("")
       expect(m[key].match(/{v}/g), locale + "." + key).toEqual(locales.en[key].match(/{v}/g))
     }
-    expect(isRadarConfig(defaultConfig(m))).toBe(true)
+    const config = defaultConfig(m)
+    expect(isRadarConfig(config)).toBe(true)
+    const prefix = { "zh-CN": "维度", "zh-TW": "維度", "ja-JP": "項目", en: "Dimension " }[locale]!
+    expect(config.dims.map(d => d.name)).toEqual([1, 2, 3, 4, 5, 6].map(i => prefix + i))
     expect(format(m.removeNamed, "$&$")).toContain("$&$")
   }
 })

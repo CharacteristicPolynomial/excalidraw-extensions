@@ -5,30 +5,20 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 
 export type Elements = readonly ExcalidrawElement[]
 export type Group = { groupId: string; members: Elements }
-export type PanelAnchor = {
-  groupId: string
-  center: { x: number; y: number }
-  left: number
-  top: number
-  width: number
-  height: number
-}
 export type EditContext = {
   api: ExcalidrawImperativeAPI
   revision: string
   menuOpen: boolean
-  panel: boolean
-  panelAnchor: { current: PanelAnchor | null }
   focusCanvas(): void
-  openPanel(): void
-  closePanel(): void
+  openSource(): void
   commit(change: (current: Elements) => Elements, derived?: boolean): void
 }
 
+export type Size = { width: number; height: number }
 export type Extension = {
   title: keyof Messages
   icon: ReactElement
-  create: (center: { x: number; y: number }, state: AppState, groupId: string, messages: Messages) => Elements
+  create: (center: { x: number; y: number }, state: AppState, groupId: string, messages: Messages, size: Size) => Elements
   pick?: (scene: Elements, point: { x: number; y: number }) => Group | null
   match: (scene: Elements, groupId: string, fontChange: boolean, cornersChanged: boolean) => (Group & {
     render: (context: EditContext) => ReactNode
@@ -36,7 +26,7 @@ export type Extension = {
 }
 
 // Keep each component's model private, including in a heterogeneous registry.
-export function defineExtension<T extends Group>(spec: Pick<Extension, "title" | "icon" | "create" | "pick"> & {
+export function defineExtension<T extends Group>(spec: Omit<Extension, "match"> & {
   recognize(scene: Elements, groupId: string, fontChange: boolean, cornersChanged: boolean): T | null
   Editor: ComponentType<EditContext & { instance: T }>
 }): Extension {

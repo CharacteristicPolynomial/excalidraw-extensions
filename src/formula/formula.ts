@@ -95,8 +95,8 @@ export function validate(latex: string, display: boolean) {
   return math.convert(latex, { display, end: STATE.COMPILED }) as MmlNode
 }
 
-export function equation(latex: string, display: boolean, hand: boolean) {
-  if (hand && typeof document !== "undefined") {
+export function equationSvg(latex: string, display: boolean) {
+  if (typeof document !== "undefined") {
     const tree = validate(latex, display)
     const visitor = new FormulaVisitor()
     const node = visitor.visitTree(tree, document)
@@ -106,8 +106,10 @@ export function equation(latex: string, display: boolean, hand: boolean) {
     const distinct = ["πϖ", "θϑ", "φϕ", "εϵ", "ρϱ", "κϰ"].some(([a, b]) => text.includes(a) && text.includes(b))
     if (!visitor.needsSvg && !distinct && node.hasChildNodes()) {
       const rendered = handwrittenSvg(node)
-      if (rendered) return rendered
-      if (typeof MathMLElement !== "undefined" && CSS.supports("display", "inline math")) return { node }
+      if (rendered) {
+        const { node: outline, ...metrics } = rendered
+        return { svg: new XMLSerializer().serializeToString(outline), ...metrics }
+      }
     }
   }
   return typeset(latex, display)

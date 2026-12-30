@@ -1,6 +1,6 @@
 import { useMessages } from "../i18n"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { layoutText, TextParts } from "../text"
+import { MarkdownPreview } from "../markdown/MarkdownPreview"
 import { symbols, helpTopics } from "./commands"
 
 function Book() {
@@ -12,9 +12,8 @@ function Book() {
 }
 
 const Preview = memo(function Preview({ source }: { source: string }) {
-  const layout = useMemo(() => layoutText(source, true), [source])
   return <span className="xee-example" aria-hidden="true">
-    {layout ? <TextParts layout={layout} /> : source}
+    <MarkdownPreview source={source} size={18} />
   </span>
 })
 

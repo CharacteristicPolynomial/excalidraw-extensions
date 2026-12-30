@@ -1,0 +1,36 @@
+.xee-options, .xee-options * { box-sizing: border-box; }
+.xee-options {
+  display: flex; align-items: center; position: relative; align-self: center;
+  margin-inline-start: .6rem; user-select: none; color: var(--color-on-surface);
+  font: 400 .875rem/1.25 var(--ui-font);
+  background: var(--color-surface-low); border-radius: var(--border-radius-lg);
+  box-shadow: 0 0 0 1px var(--color-surface-lowest);
+}
+.xee-options button {
+  border: 0; padding: 0; margin: 0; background: transparent; color: inherit;
+  display: inline-flex; justify-content: center; align-items: center; flex: none;
+  font: inherit; border-radius: var(--border-radius-md); cursor: pointer;
+  width: var(--lg-button-size); height: var(--lg-button-size); touch-action: manipulation;
+}
+.xee-options button svg { width: var(--lg-icon-size); height: var(--lg-icon-size); }
+.xee-options button:hover:not(:disabled) { background: var(--button-hover-bg); }
+.xee-options button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.xee-options button:disabled { opacity: .32; cursor: default; }
+.xee-options button[aria-pressed=true], .xee-options button[aria-expanded=true] {
+  background: var(--color-surface-primary-container); color: var(--color-on-primary-container);
+}
+.xee-options-gap { width: 1px; height: 1.125rem; background: var(--color-surface-high); }
+.xee-ink-clear { display: flex; position: relative; align-items: center; }
+.xee-options .xee-ink-sweep { width: 1.875rem; padding-inline-start: .25rem; }
+.xee-options .xee-ink-expand { width: 1.125rem; }
+.xee-options .xee-ink-expand svg { width: .875rem; stroke-width: 2.4; }
+.xee-ink-options {
+  position: absolute; bottom: calc(100% + .5rem); right: 0; padding: .375rem;
+  display: grid; width: max-content; min-width: 10rem; background: var(--island-bg-color);
+  box-shadow: var(--shadow-island); border-radius: var(--border-radius-lg);
+}
+.xee-ink-options button { width: 100%; padding: 0 .625rem; gap: 1rem; justify-content: space-between; }
+.xee-ink-options button span { font: inherit; font-variant-numeric: tabular-nums; opacity: .65; }
+.xee-options-mobile { position: absolute; inset-inline-start: 0; bottom: 4.5rem; pointer-events: auto; }
+.xee-options-mobile .xee-options { margin-inline-start: 0; }
+.xee-options-mobile .xee-ink-options { right: auto; left: calc(-2 * var(--lg-button-size) - 1px); }

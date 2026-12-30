@@ -3,7 +3,7 @@ import { expect, test } from "vitest"
 import { MathJaxTexFont } from "@mathjax/mathjax-tex-font/js/svg.js"
 import { typeset } from "../src/formula/formula"
 import { diagnose, parseMath, sourceLimit } from "../src/formula/parse"
-import { parseInline } from "../src/formula/inline"
+import { markdownTree } from "../src/markdown/markdownTree"
 import { symbols, helpTopics } from "../src/help/commands"
 
 test("inline runs keep the surrounding words, escapes and multiple delimiters", () => {
@@ -56,29 +56,30 @@ test("bad input cannot load extra packages or poison the next formula", () => {
 
 test("every help example and named symbol parses with the bundled TeX configuration", () => {
   expect(new Set(symbols).size).toBe(483)
-  for (const source of [...Object.values(locales).flatMap(m => helpTopics(m).flatMap(t => t.entries.map(row => row[1]))), ...symbols.map(s => "$\\" + s + "$")]) {
-    const runs = parseInline(source)
-    expect(runs?.some(r => r.kind === "math" || r.style), source).toBe(true)
-    for (const run of runs ?? []) {
-      expect(run.kind).not.toBe("error")
-      if (run.kind === "math") expect(() => typeset(run.value), source).not.toThrow()
+  for (const m of Object.values(locales)) {
+    for (const [, source] of helpTopics(m)[0].entries) {
+      const tree = markdownTree(source)
+      expect(tree.children, source).toHaveLength(1)
+      expect(JSON.stringify(tree), source).toMatch(/"type":"(heading|strong|emphasis|delete|inlineCode|code|blockquote|list)"/)
     }
+  }
+  for (const source of [...Object.values(locales).flatMap(m => helpTopics(m).slice(1).flatMap(t => t.entries.map(row => row[1]))), ...symbols.map(s => "$\\" + s + "$")]) {
+    const runs = markdownTree(source).children.flatMap(n => n.type === "paragraph" ? [...n.children] : [n])
+      .filter(n => n.type === "math" || n.type === "inlineMath")
+    expect(runs.length, source).toBeGreaterThan(0)
+    for (const run of runs) expect(() => typeset(run.value), source).not.toThrow()
   }
 })
 
-test("text commands preserve nested styles, surrounding words and intact math", () => {
-  const source = "先\\emph{外\\emph{内}层}再\\textcolor{#1971c2}{\\textbf{看}$x_{i}$}。"
-  const runs = parseInline(source)!
-  expect(runs.map(r => r.value)).toEqual(["先", "外", "内", "层", "再", "看", "x_{i}", "。"])
-  expect(runs.map(r => r.style?.fontStyle).slice(1, 4)).toEqual(["italic", "normal", "italic"])
-  expect(runs[5].style).toEqual({ color: "#1971c2", fontWeight: "bold" })
-  expect(runs[6]).toMatchObject({ kind: "math", style: { color: "#1971c2" } })
-  expect(runs[7].style).toBeUndefined()
-  expect(parseInline(source, true)).toEqual(parseMath(source))
-  for (const input of ["\\emph{未完成", "\\\\textbf{字面}", "\\emphasis{unknown}",
-    "\\textcolor{url(x)}{text}", "\\textcolor{red;display:none}{text}", "\\emph{".repeat(15) + "a" + "}".repeat(15)]) {
-    expect(parseInline(input), input).toBeNull()
-  }
+test("Markdown markup keeps nested styles alongside math without interpreting old text commands", () => {
+  const paragraph = markdownTree("**abc *xyz* $x_i$** and \\emph{literal}").children[0]
+  if (paragraph.type !== "paragraph") throw new Error("expected paragraph")
+  expect(paragraph.children).toMatchObject([
+    { type: "strong", children: [
+      { type: "text", value: "abc " }, { type: "emphasis" }, { type: "text" }, { type: "inlineMath", value: "x_i" },
+    ] },
+    { type: "text", value: " and \\emph{literal}" },
+  ])
 })
 
 test("emphasis is accepted in math and nested text arguments", () => {

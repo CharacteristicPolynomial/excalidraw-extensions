@@ -1,9 +1,13 @@
 import type { Messages } from "../i18n/locales/en"
-import { CaptureUpdateAction, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw"
+import { CaptureUpdateAction } from "@excalidraw/excalidraw"
 import { createRef } from "react"
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
-import type { EditContext, Elements, Extension } from "./extensions"
+import type { Elements, Extension } from "./extensions"
 import { connectPicking, selectGroup, selectionBlocked } from "./picking"
+import { createRadarSource } from "../radar/source"
+import { createPlacement } from "./placement"
+import { createMarkdown } from "../markdown/controller"
+import { createAnnotations } from "../annotations/controller"
 
 type NativeStyles = { groupId: string; fonts: Map<string, string>; corners: Map<string, boolean> }
 
@@ -46,15 +50,8 @@ function selection(elements: Elements, state: AppState, registry: readonly Exten
 type Snapshot = {
   active: ReturnType<typeof selection>
   view: string
-  panel: boolean
 }
-const idle: Snapshot = { active: null, view: "", panel: false }
-
-function newGroupId() {
-  // Unlike randomUUID(), getRandomValues() also works on plain HTTP origins.
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")
-}
+const idle: Snapshot = { active: null, view: "" }
 
 function insertionBlocker(state: AppState, m: Messages) {
   if (state.viewModeEnabled) return m.readOnly
@@ -73,20 +70,32 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
   const listeners = new Set<() => void>()
   let connected = false
   const toolbar = createRef<HTMLDivElement>()
-  const panelAnchor: EditContext["panelAnchor"] = { current: null }
   const focusToolbar = () => toolbar.current?.focus({ preventScroll: true })
+  const source = createRadarSource(api, focusToolbar)
+  const annotations = createAnnotations(api, focusToolbar)
+  const markdown = createMarkdown(api, focusToolbar)
+  const placement = createPlacement(api, ({ groupId, members }, m) => {
+    const state = api.getAppState()
+    if (!connected || insertionBlocker(state, m)) return
+    focusToolbar()
+    api.setActiveTool({ type: "selection" })
+    api.updateScene({
+      elements: [...api.getSceneElementsIncludingDeleted(), ...members],
+      appState: selectGroup(members, groupId),
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    })
+  })
   function publish(next: Snapshot) {
     snapshot = next
     listeners.forEach(listener => listener())
   }
   function sync(elements: Elements, state: AppState) {
+    annotations.sync(elements, state)
+    markdown.sync(state)
+    placement.sync(state)
+    source.sync(state)
     // Render the intact group during a native move, but leave editing blocked until pointerup.
     const active = selection(elements, state, registry, snapshot.active?.styles, { followMove: true })
-    const pinned = panelAnchor.current
-    if (pinned && (active ? active.group.groupId !== pinned.groupId :
-        !state.selectedGroupIds[pinned.groupId] || Object.keys(state.selectedGroupIds).length > 1)) {
-      panelAnchor.current = null
-    }
     if (!active) {
       const view = [state.height, state.theme, state.openDialog?.name, state.openSidebar?.name,
         state.zenModeEnabled, state.viewModeEnabled].join("/")
@@ -97,21 +106,14 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
       state.width, state.height, state.theme, state.viewBackgroundColor, state.openSidebar?.name,
       !!state.contextMenu, state.selectedElementsAreBeingDragged, state.zenModeEnabled, state.openDialog?.name].join("/")
     if (active.revision !== snapshot.active?.revision || view !== snapshot.view) {
-      const panel = active.group.groupId !== snapshot.active?.group.groupId || snapshot.panel
-      publish({ active, view, panel })
+      publish({ active, view })
     }
   }
-  function openPanel() {
-    if (!snapshot.active || snapshot.panel || api.getAppState().openSidebar) return
-    publish({ ...snapshot, panel: true })
-  }
-  function closePanel() {
-    if (!snapshot.active || !snapshot.panel) return
-    focusToolbar()
-    publish({ ...snapshot, panel: false })
+  function openSource() {
+    if (snapshot.active && !selectionBlocked(api.getAppState())) source.open(snapshot.active.group.groupId)
   }
   return {
-    api, registry, openPanel, closePanel, toolbar, panelAnchor,
+    api, registry, openSource, source, toolbar, annotations, markdown, placement,
     subscribe(fn: () => void) {
       listeners.add(fn)
       return () => { listeners.delete(fn) }
@@ -120,18 +122,25 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
     connect() {
       connected = true
       const unsubscribe = api.onChange(sync)
+      const disconnectAnnotations = annotations.connect()
+      const disconnectMarkdown = markdown.connect()
+      const disconnectPlacement = placement.connect()
+      const disconnectSource = source.connect()
       const disconnectPicking = connectPicking(api, registry, () =>
-        snapshot.active?.extension.pick ? snapshot.active.group : null, openPanel)
+        snapshot.active?.extension.pick ? snapshot.active.group : null, openSource)
       sync(api.getSceneElements(), api.getAppState())
       return () => {
         connected = false
         disconnectPicking()
         unsubscribe()
-        panelAnchor.current = null
+        disconnectSource()
+        disconnectPlacement()
+        disconnectAnnotations()
+        disconnectMarkdown()
         snapshot = idle
       }
     },
-    insert(extension: Extension, m: Messages) {
+    insert(extension: Extension | "annotate" | "markdown", m: Messages) {
       if (!connected) return
       const state = api.getAppState()
       const message = insertionBlocker(state, m)
@@ -139,19 +148,10 @@ export function createSession(api: ExcalidrawImperativeAPI, registry: readonly E
         api.setToast({ message })
         return
       }
-      const center = viewportCoordsToSceneCoords({
-        clientX: state.offsetLeft + state.width / 2,
-        clientY: state.offsetTop + state.height / 2,
-      }, state)
-      const groupId = newGroupId()
-      const added = extension.create(center, state, groupId, m)
+      if (extension === "annotate") return annotations.start()
+      if (extension === "markdown") return markdown.start()
       focusToolbar()
-      if (state.activeTool.type !== "selection") api.setActiveTool({ type: "selection" })
-      api.updateScene({
-        elements: [...api.getSceneElementsIncludingDeleted(), ...added],
-        appState: selectGroup(added, groupId),
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      })
+      placement.begin(extension, m)
     },
     commit(revision: string, change: (scene: Elements) => Elements, derived = false) {
       if (!connected || revision !== snapshot.active?.revision) return

@@ -1,7 +1,7 @@
 import { useMessages } from "../i18n"
 import { memo, useId, useLayoutEffect, useRef, useState } from "react"
 import type { Session } from "../core/session"
-import { layoutText, TextParts } from "../text"
+import { MarkdownPreview } from "../markdown/MarkdownPreview"
 import { insertion, suggestions, type Command, type Query } from "./commands"
 import { positionMenu, type Editor } from "./position"
 import "./completion.css"
@@ -9,13 +9,8 @@ import "./completion.css"
 type Menu = { editor: Editor; query: Query; selected: number }
 
 function owns(session: Session, target: EventTarget | null): target is Editor {
-  if (!(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) return false
-  if (target.dataset.xeeComplete) {
-    return target.closest<HTMLElement>(".xee-host")?.dataset.xeeCanvas === session.api.id
-  }
-  // Excalidraw 0.18.1 mounts a temporary textarea inside its own canvas.
-  return target.matches("textarea.excalidraw-wysiwyg") &&
-    !!target.closest(".excalidraw")?.contains(session.toolbar.current)
+  return session.markdown.isEditing() && target instanceof HTMLTextAreaElement &&
+    target === target.ownerDocument.activeElement
 }
 
 // Use the browser's editing transaction when available so Ctrl+Z inside
@@ -64,18 +59,7 @@ export function Completion({ session }: { session: Session }) {
       if (composing || (event as InputEvent).isComposing || caret === null || caret !== editor.selectionEnd ||
           editor !== doc.activeElement || session.api.getAppState().viewModeEnabled) return show(null)
       if (stops.length && editor.value.slice(caret) !== stops[0]) stops = []
-      const batch = editor.dataset.xeeComplete === "batch"
-      const query = suggestions(editor.value, caret, batch)
-      if (query && (editor.maxLength >= 0 || batch)) {
-        query.items = query.items.filter(command => {
-          const { start, end, text } = insertion(query, command)
-          if (batch) {
-            const row = editor.value.slice(0, start).split("\n").at(-1)! + text + editor.value.slice(end).split("\n")[0]
-            return row.trim().replace(/\s+\d+$/, "").length <= 40
-          }
-          return editor.value.length + text.length - (end - start) <= editor.maxLength
-        })
-      }
+      const query = suggestions(editor.value, caret)
       show(query?.items.length ? { editor, query, selected: 0 } : null)
     }
     accept.current = index => {
@@ -154,22 +138,16 @@ export function Completion({ session }: { session: Session }) {
     const observer = new MutationObserver(move)
     observer.observe(editor, { attributes: true, attributeFilter: ["style"] })
     window.addEventListener("scroll", move, true)
-    editor.setAttribute("aria-autocomplete", "list")
-    editor.setAttribute("aria-controls", id)
     return () => {
       window.removeEventListener("scroll", move, true)
       observer.disconnect()
       resize.disconnect()
-      editor.removeAttribute("aria-controls")
-      editor.removeAttribute("aria-autocomplete")
-      editor.removeAttribute("aria-activedescendant")
     }
   }, [editor, query, id])
   useLayoutEffect(() => {
     if (!menu) return
     const node = list.current!
     const option = node.querySelector<HTMLElement>('[aria-selected="true"]')!
-    menu.editor.setAttribute("aria-activedescendant", option.id)
     if (option.offsetTop < node.scrollTop) node.scrollTop = option.offsetTop
     if (option.offsetTop + option.offsetHeight > node.scrollTop + node.clientHeight) {
       node.scrollTop = option.offsetTop + option.offsetHeight - node.clientHeight
@@ -192,8 +170,7 @@ export function Completion({ session }: { session: Session }) {
 }
 
 const Preview = memo(function Preview({ command }: { command: Command }) {
-  const layout = layoutText(command.preview, true)
   return <span aria-hidden="true" className="xee-completion-preview">
-    {layout?.render && <TextParts layout={layout} />}
+    <MarkdownPreview source={command.preview} size={15} />
   </span>
 })

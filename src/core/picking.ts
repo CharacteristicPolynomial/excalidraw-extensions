@@ -18,10 +18,10 @@ export function selectGroup(elements: Elements, id: string) {
 }
 
 export function connectPicking(api: ExcalidrawImperativeAPI, registry: readonly Extension[],
-  activeGroup: () => Group | null, openPanel: () => void) {
+  activeGroup: () => Group | null, openSource: () => void) {
   let connected = true
   let start: PointerDownState | null = null
-  let tap: Pick<PointerEvent, "target" | "clientX" | "clientY"> | null = null
+  let tap: (Pick<PointerEvent, "target" | "clientX" | "clientY"> & { groupId: string; text: boolean }) | null = null
 
   const offDown = api.onPointerDown((tool, down, event) => {
     start = null
@@ -48,24 +48,23 @@ export function connectPicking(api: ExcalidrawImperativeAPI, registry: readonly 
       if (!connected) return
       const state = api.getAppState()
       if (selectionBlocked(state) || state.contextMenu) return
-      if (Object.keys(state.selectedElementIds).length) {
-        if (activeGroup()?.members.some(e => e.id === hit.element?.id)) {
-          tap = { target, clientX, clientY }
-          openPanel()
-        }
+      const active = activeGroup()
+      if (active && active.members.some(e => e.id === hit.element?.id)) {
+        tap = { target, clientX, clientY, groupId: active.groupId, text: hit.element?.type === "text" }
         return
       }
+      if (!active && Object.keys(state.selectedElementIds).length) return
       if (hit.element && !hit.hasHitCommonBoundingBoxOfSelectedElements) return
       const elements = api.getSceneElements()
       for (const extension of registry) {
         const group = extension.pick?.(elements, origin)
         if (!group) continue
-        tap = { target, clientX, clientY }
+        tap = { target, clientX, clientY, groupId: group.groupId, text: false }
+        if (active) return
         api.updateScene({
           appState: selectGroup(group.members, group.groupId),
           captureUpdate: CaptureUpdateAction.NEVER,
         })
-        if (activeGroup()?.groupId === group.groupId) openPanel()
         break
       }
     })
@@ -77,11 +76,12 @@ export function connectPicking(api: ExcalidrawImperativeAPI, registry: readonly 
   function doubleClick(event: MouseEvent) {
     const last = tap
     tap = null
-    if (!last || !activeGroup() || event.target !== last.target || event.button !== 0 ||
+    if (!last || activeGroup()?.groupId !== last.groupId || event.target !== last.target || event.button !== 0 ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
         Math.abs(event.clientX - last.clientX) > 1 || Math.abs(event.clientY - last.clientY) > 1) return
     event.preventDefault()
     event.stopPropagation()
+    if (!last.text) openSource()
   }
   window.addEventListener("dblclick", doubleClick, true)
   return () => {

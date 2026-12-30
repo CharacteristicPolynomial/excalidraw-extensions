@@ -48,5 +48,5 @@
   overflow: hidden;
   white-space: nowrap;
 }
-.xee-completion-preview .xee-equation { font-size: 15px; }
+.xee-completion-preview .xee-md-example { max-height: 35px; }
 .xee-formulas:has(~ .xee-completions .xee-completion) .xee-formula-error { visibility: hidden; }

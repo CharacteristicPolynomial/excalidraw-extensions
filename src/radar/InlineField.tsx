@@ -46,7 +46,7 @@ export function InlineField({ element, state, field, onFinish, onPreview }: {
     onFinish(!cancel && valid ? value : null, advance)
   }
   const available = Math.max(42, room)
-  return <input ref={input} className="xee-inline" data-xee-complete={numeric ? undefined : "label"}
+  return <input ref={input} className="xee-inline"
     type="text" autoComplete="off" spellCheck={false}
     aria-label={format(numeric ? m.editValue : m.editLabel, field.index + 1)}
     aria-invalid={!valid} inputMode={numeric ? "numeric" : "text"}
