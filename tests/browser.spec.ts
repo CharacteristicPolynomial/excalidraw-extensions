@@ -1,3 +1,4 @@
+import pkg from "../package.json" with { type: "json" }
 import { format, locales } from "../src/i18n"
 import { expect, test, type Page } from "@playwright/test"
 import { readFile } from "node:fs/promises"
@@ -3362,7 +3363,17 @@ test("Search, preview and copy offline without consuming native help keys", asyn
   await openHelp.click()
   await expect(dialog).not.toContainText(/点击示例复制|按 T 点击画布/)
   await expect(dialog.getByRole("status")).toBeHidden()
-  await expect(dialog.getByText("github.com/CharacteristicPolynomial/excalidraw-extensions")).toBeVisible()
+  const release = dialog.getByText("v" + pkg.version, { exact: true })
+  const repo = dialog.getByText("github.com/CharacteristicPolynomial/excalidraw-extensions")
+  await expect(release).toBeVisible()
+  await expect(repo).toBeVisible()
+  const box = (await dialog.boundingBox())!
+  const left = (await release.boundingBox())!
+  const right = (await repo.boundingBox())!
+  expect(left.x - box.x).toBeLessThan(25)
+  expect(box.x + box.width - right.x - right.width).toBeLessThan(25)
+  expect(box.y + box.height - left.y - left.height).toBeLessThan(16)
+  expect(Math.abs(left.y - right.y)).toBeLessThan(2)
   await expect(dialog.locator("a")).toHaveCount(0)
   const query = dialog.getByRole("searchbox")
   await query.fill("斜体")

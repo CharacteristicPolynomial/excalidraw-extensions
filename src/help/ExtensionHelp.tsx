@@ -1,3 +1,4 @@
+import { version } from "../../package.json"
 import { useMessages } from "../i18n"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { MarkdownPreview } from "../markdown/MarkdownPreview"
@@ -123,7 +124,10 @@ function HelpDialog({ close }: { close(): void }) {
           <div role="status">{notice}</div>
         </div>
       </div>
-      <small className="xee-repository">github.com/CharacteristicPolynomial/excalidraw-extensions</small>
+      <footer className="xee-help-footer">
+        <span>v{version}</span>
+        <span className="xee-repository">github.com/CharacteristicPolynomial/excalidraw-extensions</span>
+      </footer>
     </div>
   </dialog>
 }

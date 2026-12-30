@@ -23,12 +23,16 @@
 }
 .xee-guide header > svg { color: var(--xee-accent); width: 21px; height: 21px; }
 .xee-guide header button { margin-left: auto; font-size: 22px; justify-content: center; width: 32px; height: 32px; }
-.xee-repository {
-  color: var(--xee-muted); font-size: 12px; text-align: center; padding: 8px 12px;
-  user-select: all; cursor: text; overflow-wrap: anywhere; border-top: 1px solid var(--xee-border);
+.xee-help-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 20px; font-size: 12px; line-height: 1.4; color: var(--xee-muted);
+  border-top: 1px solid var(--xee-border); direction: ltr;
 }
+.xee-help-footer > span { user-select: all; cursor: text; }
+.xee-repository { text-align: right; overflow-wrap: anywhere; }
 @media (max-width: 400px) {
   .xee-guide header { padding: 10px; gap: 6px; }
+  .xee-help-footer { padding-inline: 12px; }
 }
 .xee-guide-content { flex: 1; display: flex; min-height: 0; }
 .xee-guide nav { padding: 18px 12px; width: 170px; overflow-y: auto; border-right: 1px solid var(--xee-border); }
